@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Airtable Data Hygiene Tool</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #ffffff; --bg2: #f5f5f3; --bg3: #ededeb;
+    --text: #1a1a18; --text2: #6b6b67; --text3: #9b9b97;
+    --border: rgba(0,0,0,0.12); --border2: rgba(0,0,0,0.22);
+    --info-bg: #e6f1fb; --info-txt: #0c447c;
+    --warn-bg: #faeeda; --warn-txt: #854f0b;
+    --danger-bg: #fcebeb; --danger-txt: #a32d2d;
+    --success-bg: #eaf3de; --success-txt: #3b6d11;
+    --radius: 8px; --radius-lg: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a; --bg2: #242422; --bg3: #2c2c2a;
+      --text: #e8e8e4; --text2: #a0a09a; --text3: #68685f;
+      --border: rgba(255,255,255,0.1); --border2: rgba(255,255,255,0.2);
+      --info-bg: #042c53; --info-txt: #b5d4f4;
+      --warn-bg: #412402; --warn-txt: #fac775;
+      --danger-bg: #501313; --danger-txt: #f7c1c1;
+      --success-bg: #173404; --success-txt: #c0dd97;
+    }
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; background: var(--bg3); color: var(--text); min-height: 100vh; padding: 2rem 1rem; }
+  .container { max-width: 900px; margin: 0 auto; }
+  .header { margin-bottom: 2rem; }
+  .header h1 { font-size: 20px; font-weight: 500; margin-bottom: 4px; }
+  .header p { font-size: 13px; color: var(--text2); }
+  .step-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 2rem; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border2); transition: background 0.2s; }
+  .dot.on { background: var(--text); }
+  .line { flex: 1; height: 0.5px; background: var(--border); }
+  .step { display: none; }
+  .step.active { display: block; }
+  .card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 1.5rem; margin-bottom: 1rem; }
+  h2 { font-size: 17px; font-weight: 500; margin-bottom: 1.25rem; }
+  label { display: block; font-size: 13px; color: var(--text2); margin-bottom: 4px; }
+  input[type=text], input[type=password], select {
+    width: 100%; padding: 9px 11px; font-size: 14px;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    background: var(--bg); color: var(--text); outline: none;
+    transition: box-shadow 0.15s;
+  }
+  input:focus, select:focus { box-shadow: 0 0 0 2px var(--border2); }
+  .hint { font-size: 11px; color: var(--text3); margin-top: 3px; }
+  .field-group { margin-bottom: 1rem; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 1.25rem; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; margin-bottom: 1.25rem; }
+  .metric { background: var(--bg2); border-radius: var(--radius); padding: 0.75rem 1rem; }
+  .metric-lbl { font-size: 12px; color: var(--text2); margin-bottom: 3px; }
+  .metric-val { font-size: 22px; font-weight: 500; }
+  button {
+    padding: 9px 16px; font-size: 13px; font-weight: 500;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    background: transparent; color: var(--text); cursor: pointer;
+    transition: background 0.15s, opacity 0.15s;
+  }
+  button:hover { background: var(--bg2); }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .btn-primary:hover { opacity: 0.85; background: var(--text); }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+  .filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 1rem; align-items: center; }
+  .filter-row button.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .sel-count { font-size: 12px; color: var(--text2); margin-left: auto; }
+  .err {
+    display: none; font-size: 13px; color: var(--danger-txt);
+    background: var(--danger-bg); border-radius: var(--radius);
+    padding: 0.6rem 0.875rem; margin-top: 0.75rem;
+  }
+  .tbl-wrap { border: 0.5px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; overflow-x: auto; margin-bottom: 1rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 9px 11px; font-weight: 500; font-size: 12px; color: var(--text2); background: var(--bg2); border-bottom: 0.5px solid var(--border2); white-space: nowrap; }
+  td { padding: 8px 11px; border-bottom: 0.5px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--bg2); }
+  tr.unchecked td { opacity: 0.35; }
+  tr.unchecked td.cb-cell { opacity: 1; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius); font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .b-info { background: var(--info-bg); color: var(--info-txt); }
+  .b-warn { background: var(--warn-bg); color: var(--warn-txt); }
+  .b-danger { background: var(--danger-bg); color: var(--danger-txt); }
+  .b-success { background: var(--success-bg); color: var(--success-txt); }
+  .del { color: var(--text3); text-decoration: line-through; font-size: 12px; }
+  .add { color: var(--success-txt); font-size: 12px; }
+  .upload-zone {
+    border: 0.5px dashed var(--border2); border-radius: var(--radius-lg);
+    padding: 2rem; text-align: center; cursor: pointer; transition: background 0.15s;
+  }
+  .upload-zone:hover { background: var(--bg2); }
+  .upload-zone p { font-size: 14px; margin-bottom: 4px; }
+  .progress-wrap { height: 4px; background: var(--bg2); border-radius: 2px; overflow: hidden; margin: 0.5rem 0; }
+  .progress-inner { height: 100%; width: 0%; background: var(--text); transition: width 0.3s; }
+  .prog-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; color: var(--text2); }
+  .section-title { font-size: 13px; font-weight: 500; color: var(--text2); margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .map-section { margin-bottom: 1.5rem; }
+  .empty-row td { text-align: center; padding: 2.5rem; color: var(--text3); }
+  input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--text); vertical-align: middle; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>Airtable data hygiene</h1>
+    <p>Bulk update records from your spreadsheet — with dry run preview and per-record selection before any changes are made.</p>
+  </div>
+
+  <div class="step-bar">
+    <div class="dot on" id="d0"></div><div class="line"></div>
+    <div class="dot" id="d1"></div><div class="line"></div>
+    <div class="dot" id="d2"></div><div class="line"></div>
+    <div class="dot" id="d3"></div>
+  </div>
+
+  <!-- Step 0: Connect -->
+  <div class="step active" id="s0">
+    <div class="card">
+      <h2>Connect to Airtable</h2>
+      <div class="field-group">
+        <label>Personal access token</label>
+        <input type="password" id="apiKey" placeholder="patXXXXXXXXXXXXXX"/>
+        <p class="hint">Account &rarr; Developer hub &rarr; Personal access tokens. Needs <strong>data.records:read</strong>, <strong>data.records:write</strong>, and <strong>schema.bases:read</strong> scopes.</p>
+      </div>
+      <div class="grid-2">
+        <div class="field-group">
+          <label>Base ID</label>
+          <input type="text" id="baseId" placeholder="appXXXXXXXXXXXXXX"/>
+          <p class="hint">From the Airtable URL: airtable.com/<strong>appXXXX</strong>/…</p>
+        </div>
+        <div class="field-group">
+          <label>Table name (exact, case-sensitive)</label>
+          <input type="text" id="tableName" placeholder="Contacts"/>
+        </div>
+      </div>
+      <div class="field-group">
+        <label>Upload your spreadsheet</label>
+        <label for="fileIn" class="upload-zone" id="uploadZone">
+          <input type="file" id="fileIn" accept=".xlsx,.xls,.csv" style="display:none"/>
+          <p id="uploadLbl">Click to select file</p>
+          <p class="hint">.xlsx, .xls, or .csv accepted</p>
+        </label>
+      </div>
+      <div id="e0" class="err"></div>
+      <div class="btn-row">
+        <button class="btn-primary" onclick="step0Next()" id="btn0">Connect and discover fields &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 1: Map fields -->
+  <div class="step" id="s1">
+    <div class="card">
+      <h2>Map Airtable fields</h2>
+      <p style="font-size:13px;color:var(--text2);margin-bottom:1.5rem">Fields discovered from your table. Confirm or correct each mapping.</p>
+      <div class="map-section">
+        <div class="section-title">Required</div>
+        <div class="grid-2" id="mapRequired"></div>
+      </div>
+      <div class="map-section">
+        <div class="section-title">Optional — only map if the field exists in your table</div>
+        <div class="grid-2" id="mapOptional"></div>
+      </div>
+      <div id="e1" class="err"></div>
+      <div class="btn-row">
+        <button onclick="goTo(0)">&larr; Back</button>
+        <button class="btn-primary" onclick="step1Next()" id="btn1">Preview changes &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Dry run -->
+  <div class="step" id="s2">
+    <div class="card">
+      <h2>Dry run preview</h2>
+      <div class="grid-4" id="dryMetrics"></div>
+      <div class="filter-row" id="filterRow"></div>
+      <div class="tbl-wrap"><table><thead id="dryHead"></thead><tbody id="dryBody"></tbody></table></div>
+      <div id="e2" class="err"></div>
+      <div class="btn-row">
+        <button onclick="goTo(1)">&larr; Back</button>
+        <button class="btn-primary" onclick="doExecute()" id="btnExec">Apply selected to Airtable</button>
+        <button onclick="dlCSV('dry')">Download preview CSV</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Execute -->
+  <div class="step" id="s3">
+    <div class="card">
+      <h2>Applying changes</h2>
+      <div class="prog-row">
+        <span id="progLbl">Updating records…</span>
+        <span id="progCnt">0 / 0</span>
+      </div>
+      <div class="progress-wrap"><div class="progress-inner" id="progBar"></div></div>
+      <div class="grid-3" id="execMetrics" style="display:none;margin-top:1.5rem"></div>
+      <div id="execErrors" style="margin-top:0.75rem"></div>
+      <div id="execDone" style="display:none;margin-top:1rem">
+        <div class="btn-row">
+          <button onclick="dlCSV('results')">Download results log</button>
+          <button onclick="goTo(2)">&larr; Back to preview</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Personal email domains — emails at these domains get routed to the personal email field
+const PERSONAL_DOMAINS = new Set([
+  'gmail.com','yahoo.com','hotmail.com','outlook.com','icloud.com',
+  'aol.com','msn.com','live.com','me.com','mac.com','protonmail.com',
+  'proton.me','ymail.com','googlemail.com','yahoo.co.uk','yahoo.ca',
+  'yahoo.com.au','hotmail.co.uk','hotmail.ca','live.co.uk','comcast.net',
+  'sbcglobal.net','verizon.net','att.net','cox.net','earthlink.net'
+]);
+
+function isPersonalEmail(email) {
+  const domain = (email||'').toLowerCase().split('@')[1] || '';
+  return PERSONAL_DOMAINS.has(domain);
+}
+
+const st = {
+  apiKey:'', baseId:'', tableName:'',
+  rows:null, fields:[], fm:{},
+  recMap:null, changes:[], results:[]
+};
+let activeFilter = 'update';
+let _idx = 0;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const trunc = (s, n=40) => { s=String(s||''); return s.length>n ? s.slice(0,n)+'…' : s; };
+const delay = ms => new Promise(r => setTimeout(r, ms));
+
+function showErr(id, msg) { const e=$(id); e.textContent=msg; e.style.display='block'; }
+function hideErr(id) { const e=$(id); if(e){ e.style.display='none'; e.textContent=''; } }
+
+function goTo(n) {
+  for(let i=0;i<=3;i++) {
+    const s=$('s'+i); if(s) s.className='step'+(i===n?' active':'');
+    const d=$('d'+i); if(d) d.className='dot'+(i<=n?' on':'');
+  }
+}
+
+function loadFile(f){
+  const r=new FileReader();
+  r.onload=evt=>{
+    try{
+      const data=new Uint8Array(evt.target.result);
+      const wb=XLSX.read(data,{type:'array'});
+      st.rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+      $('uploadLbl').textContent='✓ '+f.name+' ('+st.rows.length+' rows loaded)';
+    }catch(err){
+      $('uploadLbl').textContent='Error reading file — is it a valid .xlsx or .csv?';
+      console.error(err);
+    }
+  };
+  r.onerror=()=>{ $('uploadLbl').textContent='Error reading file — try again'; };
+  r.readAsArrayBuffer(f);
+}
+
+$('fileIn').addEventListener('change', function(e) {
+  const f=e.target.files[0]; if(!f) return;
+  $('uploadLbl').textContent='Reading…';
+  loadFile(f);
+});
+
+const uz=$('uploadZone');
+uz.addEventListener('dragover',e=>{e.preventDefault();e.stopPropagation();uz.style.background='var(--bg2)';});
+uz.addEventListener('dragleave',()=>{uz.style.background='';});
+uz.addEventListener('drop',e=>{
+  e.preventDefault();e.stopPropagation();uz.style.background='';
+  const f=e.dataTransfer.files[0];
+  if(f) loadFile(f);
+});
+
+async function step0Next() {
+  hideErr('e0');
+  const k=$('apiKey').value.trim(), b=$('baseId').value.trim(), t=$('tableName').value.trim();
+  if(!k||!b||!t){showErr('e0','Please fill in all three fields.');return;}
+  if(!st.rows){showErr('e0','Please upload your spreadsheet first.');return;}
+  st.apiKey=k; st.baseId=b; st.tableName=t;
+  const btn=$('btn0'); btn.textContent='Connecting…'; btn.disabled=true;
+  try {
+    // Use the Metadata API to get every field defined on the table
+    const metaResp=await fetch(
+      `https://api.airtable.com/v0/meta/bases/${encodeURIComponent(b)}/tables`,
+      {headers:{Authorization:`Bearer ${k}`}}
+    );
+    if(!metaResp.ok){const d=await metaResp.json().catch(()=>({}));throw new Error(d.error?.message||`API error ${metaResp.status}`);}
+    const metaData=await metaResp.json();
+    const tableNameLower=t.toLowerCase();
+    const tableObj=metaData.tables?.find(tbl=>tbl.name.toLowerCase()===tableNameLower);
+    if(!tableObj) throw new Error(`Table "${t}" not found. Check the name is exact and case-correct.`);
+    st.tableId=tableObj.id;
+    st.fields=tableObj.fields.map(f=>f.name);
+    const guess=terms=>terms.map(t=>st.fields.find(f=>f.toLowerCase().includes(t))).find(Boolean)||'';
+    st.fm={
+      numId:         guess(['id','number']),
+      email:         guess(['email']),
+      previousEmail: guess(['previous email','prior email','former email']),
+      secondaryEmail:guess(['secondary email']),
+      personalEmail: guess(['personal email']),
+      firstName:     guess(['first name','firstname']),
+      lastName:      guess(['last name','lastname','surname']),
+      deceased:      guess(['deceased','death']),
+    };
+    buildMapUI(); goTo(1);
+  } catch(e){showErr('e0','Connection failed: '+e.message);}
+  finally{btn.textContent='Connect and discover fields →';btn.disabled=false;}
+}
+
+function fieldSelect(key,label,hint=''){
+  const none='<option value="">— skip —</option>';
+  const opts=st.fields.map(f=>`<option value="${esc(f)}"${f===st.fm[key]?' selected':''}>${esc(f)}</option>`).join('');
+  return `<div class="field-group">
+    <label>${label}</label>
+    <select id="m_${key}">${none}${opts}</select>
+    ${hint?`<p class="hint">${hint}</p>`:''}
+  </div>`;
+}
+
+function buildMapUI(){
+  $('mapRequired').innerHTML=
+    fieldSelect('numId','Numeric ID field','Matches the ID column in your spreadsheet — required')+
+    fieldSelect('email','Primary email field');
+  $('mapOptional').innerHTML=
+    fieldSelect('previousEmail','Previous email field','Receives old primary when replaced (Update email); also used for Add previous email')+
+    fieldSelect('secondaryEmail','Secondary email field','Receives non-personal emails when primary is filled; also maps source Secondary Email column')+
+    fieldSelect('personalEmail','Personal email field','Gmail, Yahoo, etc. — go to primary if empty, otherwise here')+
+    fieldSelect('firstName','First name field')+
+    fieldSelect('lastName','Last name field')+
+    fieldSelect('deceased','Deceased checkbox field','');
+}
+
+async function step1Next(){
+  hideErr('e1');
+  ['numId','email','previousEmail','secondaryEmail','personalEmail','firstName','lastName','deceased'].forEach(k=>{
+    const el=$('m_'+k); if(el) st.fm[k]=el.value;
+  });
+  if(!st.fm.numId){showErr('e1','The numeric ID field is required to match records.');return;}
+  const btn=$('btn1'); btn.textContent='Fetching all records…'; btn.disabled=true;
+  try {
+    const all=await fetchAll();
+    st.recMap=new Map();
+    all.forEach(rec=>{
+      const v=rec.fields[st.fm.numId];
+      if(v!=null) st.recMap.set(String(Math.round(Number(v))),rec);
+    });
+    st.changes=buildChanges();
+    renderDry(); goTo(2);
+  } catch(e){showErr('e1','Error: '+e.message);}
+  finally{btn.textContent='Preview changes →';btn.disabled=false;}
+}
+
+async function fetchAll(){
+  const all=[]; let offset=null, pg=0;
+  do {
+    let url=`https://api.airtable.com/v0/${encodeURIComponent(st.baseId)}/${encodeURIComponent(st.tableName)}`;
+    if(offset) url+='?offset='+encodeURIComponent(offset);
+    const r=await fetch(url,{headers:{Authorization:`Bearer ${st.apiKey}`}});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error?.message||'Fetch error '+r.status);}
+    const d=await r.json();
+    all.push(...d.records); offset=d.offset; pg++;
+    if(pg>1) await delay(250);
+  } while(offset);
+  return all;
+}
+
+function parseActions(rec){
+  if(!rec||typeof rec!=='string') return[];
+  return rec.split(/[,;]\s*/).map(s=>s.trim().toLowerCase()).filter(Boolean);
+}
+
+function appendComma(cur, val){
+  if(!val) return null;
+  const parts=cur?cur.split(',').map(s=>s.trim()).filter(Boolean):[];
+  if(parts.some(p=>p.toLowerCase()===val.toLowerCase())) return null;
+  return parts.length ? parts.join(', ')+', '+val : val;
+}
+
+// Actions this tool intentionally does not handle (org-related)
+const SKIPPED_ACTIONS=new Set([
+  'add organization','update organization','add previous organization',
+  'add new organization'
+]);
+
+function whySkipped(a, row, aRec, fm){
+  const srcEmail=String(row['Email Address']||'').trim();
+  const atEmail=String(aRec?.fields[fm.email]||'').trim();
+  if(a==='add email'||a==='update email'){
+    if(!srcEmail) return 'No source email address in spreadsheet';
+    if(a==='add email'){
+      const everywhere=[atEmail,
+        String(aRec.fields[fm.personalEmail]||''),
+        String(aRec.fields[fm.secondaryEmail]||''),
+        String(aRec.fields[fm.previousEmail]||'')].join(' ').toLowerCase();
+      if(everywhere.includes(srcEmail.toLowerCase())) return `Already exists in Airtable (${srcEmail})`;
+      if(atEmail&&isPersonalEmail(srcEmail)&&!fm.personalEmail) return 'Personal email field not mapped — cannot route';
+      if(atEmail&&!isPersonalEmail(srcEmail)&&!fm.secondaryEmail) return 'Secondary email field not mapped — cannot route';
+    }
+    if(a==='update email'&&atEmail.toLowerCase()===srcEmail.toLowerCase()) return 'Email already matches — no change needed';
+  }
+  if(a==='update name'){
+    const fn=String(row['First Name.1']||'').trim();
+    const ln=String(row['Last Name.1']||'').trim();
+    if(!fn&&!ln) return 'No updated name values in spreadsheet (First Name.1 / Last Name.1 empty)';
+    if((!fm.firstName||!fn)&&(!fm.lastName||!ln)) return 'Name fields not mapped or source values empty';
+  }
+  if(a==='add previous email'){
+    if(!srcEmail) return 'No source email address in spreadsheet';
+    if(!fm.previousEmail) return 'Previous email field not mapped';
+    const atPrev=String(aRec.fields[fm.previousEmail]||'');
+    if(atPrev.toLowerCase().includes(srcEmail.toLowerCase())) return `Already in previous email (${srcEmail})`;
+  }
+  if(a==='add deceased') return fm.deceased?'Already marked deceased':'Deceased field not mapped';
+  return null;
+}
+
+function buildChanges(){
+  const changes=[]; const seen=new Set(); _idx=0;
+  // Track per-record (nid) what has already been queued so duplicates merge
+  const recordMap=new Map();
+
+  for(const row of st.rows){
+    const rec=String(row['Recommendation']||'').trim();
+    const rl=rec.toLowerCase();
+    const nRaw=row['ID'];
+    const nid=(nRaw!==''&&nRaw!=null)?String(Math.round(Number(nRaw))):null;
+    const name=[row['First Name'],row['Last Name']].filter(Boolean).join(' ')||row['Email Address']||`ID ${nid}`;
+
+    if(!rec||rl==='no change required'||rl==='not a match') continue;
+    if(rl==='manual review required'){
+      if(!changes.find(c=>c.nid===nid&&c.s==='manual'))
+        changes.push({s:'manual',name,nid,rec,note:'Flagged for manual review',idx:_idx++});
+      continue;
+    }
+    if(rl.startsWith('duplicate of')){
+      if(!changes.find(c=>c.nid===nid&&c.s==='skip'))
+        changes.push({s:'skip',name,nid,rec,note:rec,idx:_idx++});
+      continue;
+    }
+    if(!nid||nid==='NaN'){
+      if(!changes.find(c=>c.nid===null&&c.name===name))
+        changes.push({s:'error',name,nid:null,rec,note:'No numeric ID — cannot match record',idx:_idx++});
+      continue;
+    }
+    const aRec=st.recMap?.get(nid);
+    if(!aRec){
+      if(!changes.find(c=>c.nid===nid&&c.s==='error'))
+        changes.push({s:'error',name,nid,rec,note:`ID ${nid} not found in Airtable`,idx:_idx++});
+      continue;
+    }
+
+    const rid=aRec.id; const fm=st.fm;
+    // Reuse existing update entry for this record if it exists (merge duplicate rows)
+    let entry=recordMap.get(nid);
+    if(!entry){
+      entry={s:'update',name,nid,rid,rec,fUpd:[],fSet:{},skips:[],idx:_idx++,selected:true};
+      recordMap.set(nid,entry);
+      changes.push(entry);
+    }
+    const {fUpd,fSet,skips}=entry;
+
+    const actions=parseActions(rec);
+    const skippedOrgActions=actions.filter(a=>SKIPPED_ACTIONS.has(a)||a.startsWith('add new organization'));
+    const activeActions=actions.filter(a=>!SKIPPED_ACTIONS.has(a)&&!a.startsWith('add new organization'));
+
+    if(skippedOrgActions.length) skips.push(`Out of scope: ${skippedOrgActions.join(', ')}`);
+
+    for(const a of activeActions){
+
+      // Add email
+      if(a==='add email'){
+        const srcEmail=String(row['Email Address']||'').trim();
+        const atEmail=String((fSet[fm.email]??aRec.fields[fm.email])||\'\').trim();
+        const atPers=String((fSet[fm.personalEmail]??aRec.fields[fm.personalEmail])||\'\').trim();
+        const atSec=String((fSet[fm.secondaryEmail]??aRec.fields[fm.secondaryEmail])||\'\').trim();
+        const atPrev=String(aRec.fields[fm.previousEmail]||'').trim();
+        const everywhere=[atEmail,atPers,atSec,atPrev].join(' ').toLowerCase();
+
+        if(!srcEmail){ skips.push('Add email: no source email in spreadsheet'); continue; }
+        if(everywhere.includes(srcEmail.toLowerCase())){ skips.push(`Add email: already exists (${srcEmail})`); continue; }
+
+        if(isPersonalEmail(srcEmail)){
+          if(!atEmail){
+            const k=`${rid}::email::${srcEmail}`;
+            if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.email,oldV:'',newV:srcEmail,lbl:'Add email (primary)'});fSet[fm.email]=srcEmail;}
+          } else if(fm.personalEmail){
+            const nv=atPers?atPers+', '+srcEmail:srcEmail;
+            const k=`${rid}::personal::${srcEmail}`;
+            if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.personalEmail,oldV:atPers,newV:nv,lbl:'Add to personal email'});fSet[fm.personalEmail]=nv;}
+          } else { skips.push(`Add email: personal email field not mapped — cannot route ${srcEmail}`); }
+        } else {
+          if(!atEmail){
+            const k=`${rid}::email::${srcEmail}`;
+            if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.email,oldV:'',newV:srcEmail,lbl:'Add email (primary)'});fSet[fm.email]=srcEmail;}
+          } else if(fm.secondaryEmail){
+            const nv=appendComma(atSec,srcEmail);
+            if(nv!==null){const k=`${rid}::secondary::${srcEmail}`;
+              if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.secondaryEmail,oldV:atSec,newV:nv,lbl:'Add to secondary email'});fSet[fm.secondaryEmail]=nv;}}
+          } else { skips.push(`Add email: secondary email field not mapped — cannot route ${srcEmail}`); }
+        }
+
+      // Update email
+      } else if(a==='update email'){
+        const srcEmail=String(row['Email Address']||'').trim();
+        const atEmail=String((fSet[fm.email]??aRec.fields[fm.email])||\'\').trim();
+        if(!srcEmail){ skips.push('Update email: no source email in spreadsheet'); continue; }
+        if(atEmail.toLowerCase()===srcEmail.toLowerCase()){ skips.push(`Update email: already matches (${srcEmail})`); continue; }
+        if(atEmail&&fm.previousEmail){
+          const atPrev=String((fSet[fm.previousEmail]??aRec.fields[fm.previousEmail])||\'\').trim();
+          const nv=appendComma(atPrev,atEmail);
+          if(nv!==null){const k=`${rid}::prev::${atEmail}`;
+            if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.previousEmail,oldV:atPrev,newV:nv,lbl:'Archive old email → previous'});fSet[fm.previousEmail]=nv;}}
+        }
+        const k=`${rid}::email::${srcEmail}`;
+        if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.email,oldV:atEmail,newV:srcEmail,lbl:'Update primary email'});fSet[fm.email]=srcEmail;}
+
+      // Add previous email
+      } else if(a==='add previous email'){
+        const srcEmail=String(row['Email Address']||'').trim();
+        if(!srcEmail){ skips.push('Add previous email: no source email in spreadsheet'); continue; }
+        if(!fm.previousEmail){ skips.push('Add previous email: previous email field not mapped'); continue; }
+        const atPrev=String((fSet[fm.previousEmail]??aRec.fields[fm.previousEmail])||\'\').trim();
+        const nv=appendComma(atPrev,srcEmail);
+        if(nv!==null){const k=`${rid}::prev::${srcEmail}`;
+          if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.previousEmail,oldV:atPrev,newV:nv,lbl:'Add to previous email'});fSet[fm.previousEmail]=nv;}}
+        else skips.push(`Add previous email: already exists (${srcEmail})`);
+
+      // Update name
+      } else if(a==='update name'){
+        const fn=String(row['First Name.1']||'').trim();
+        const ln=String(row['Last Name.1']||'').trim();
+        if(!fn&&!ln){ skips.push('Update name: First Name.1 and Last Name.1 are both empty in spreadsheet'); continue; }
+        if(fn&&fm.firstName){const k=`${rid}::fn::${fn}`;if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.firstName,oldV:aRec.fields[fm.firstName]||'',newV:fn,lbl:'Update first name'});fSet[fm.firstName]=fn;}}
+        if(ln&&fm.lastName){const k=`${rid}::ln::${ln}`;if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.lastName,oldV:aRec.fields[fm.lastName]||'',newV:ln,lbl:'Update last name'});fSet[fm.lastName]=ln;}}
+
+      // Deceased
+      } else if(a==='add deceased'){
+        if(!fm.deceased){ skips.push('Add deceased: deceased field not mapped'); continue; }
+        const k=`${rid}::dec`;if(!seen.has(k)){seen.add(k);
+          fUpd.push({field:fm.deceased,oldV:'',newV:true,lbl:'Mark deceased'});fSet[fm.deceased]=true;}
+
+      } else {
+        skips.push(`Unknown action: "${a}"`);
+      }
+    }
+
+    // Source Secondary Email column
+    if(fm.secondaryEmail){
+      const srcSec=String(row['Secondary Email']||'').trim();
+      if(srcSec){
+        const atSec=String((fSet[fm.secondaryEmail]??aRec.fields[fm.secondaryEmail])||\'\').trim();
+        const nv=appendComma(atSec,srcSec);
+        if(nv!==null){const k=`${rid}::secondary::${srcSec}`;
+          if(!seen.has(k)){seen.add(k);fUpd.push({field:fm.secondaryEmail,oldV:String(aRec.fields[fm.secondaryEmail]||''),newV:nv,lbl:'Add secondary email (source col)'});fSet[fm.secondaryEmail]=nv;}}
+      }
+    }
+  }
+
+  // Post-process: any entry with no fUpd and no skips gets marked as truly unresolvable
+  for(const c of changes){
+    if(c.s==='update'&&c.fUpd.length===0){
+      c.s=c.skips.length?'skipped':'unhandled';
+      if(!c.skips.length) c.skips.push(`No actionable changes found for: "${c.rec}"`);
+    }
+  }
+
+  return changes;
+}
+
+function renderDry(){
+  const C=st.changes;
+  const cnt={
+    update:  C.filter(c=>c.s==='update').length,
+    manual:  C.filter(c=>c.s==='manual').length,
+    skipped: C.filter(c=>c.s==='skip'||c.s==='skipped').length,
+    err:     C.filter(c=>c.s==='error'||c.s==='unhandled').length,
+  };
+  $('dryMetrics').innerHTML=[
+    {l:'Records to update', v:cnt.update,  c:''},
+    {l:'Manual review',     v:cnt.manual,  c:cnt.manual  ?'var(--warn-txt)':''},
+    {l:'Skipped',           v:cnt.skipped, c:''},
+    {l:'Errors',            v:cnt.err,     c:cnt.err     ?'var(--danger-txt)':''},
+  ].map(m=>`<div class="metric"><div class="metric-lbl">${m.l}</div><div class="metric-val"${m.c?` style="color:${m.c}"`:''}>${m.v}</div></div>`).join('');
+
+  $('filterRow').innerHTML=[
+    {k:'update',  l:'Updates', n:cnt.update},
+    {k:'manual',  l:'Manual',  n:cnt.manual},
+    {k:'skipped', l:'Skipped', n:cnt.skipped},
+    {k:'err',     l:'Errors',  n:cnt.err},
+  ].map(f=>`<button class="${activeFilter===f.k?'active':''}" onclick="setFilt('${f.k}')">${f.l} (${f.n})</button>`).join('')+
+  `<span class="sel-count" id="selCount"></span>`;
+  renderTbl();
+}
+
+function updateSelCount(){
+  const total=st.changes.filter(c=>c.s==='update').length;
+  const sel=st.changes.filter(c=>c.s==='update'&&c.selected!==false).length;
+  const el=$('selCount'); if(el) el.textContent=`${sel} of ${total} selected`;
+}
+
+function setFilt(f){activeFilter=f;renderDry();}
+
+function toggleRecord(idx,checked){
+  const c=st.changes.find(c=>c.idx===idx); if(c) c.selected=checked;
+  // dim/undim all rows belonging to this record
+  document.querySelectorAll(`tr[data-idx="${idx}"]`).forEach(tr=>{
+    tr.className=checked?'':'unchecked';
+  });
+  updateSelCount();
+}
+
+function toggleAll(checked){
+  st.changes.filter(c=>c.s==='update').forEach(c=>{
+    c.selected=checked;
+    document.querySelectorAll(`tr[data-idx="${c.idx}"]`).forEach(tr=>tr.className=checked?'':'unchecked');
+    const cb=$(`cb_${c.idx}`); if(cb) cb.checked=checked;
+  });
+  updateSelCount();
+}
+
+function renderTbl(){
+  const filtered=st.changes.filter(c=>{
+    if(activeFilter==='update')  return c.s==='update';
+    if(activeFilter==='manual')  return c.s==='manual';
+    if(activeFilter==='skipped') return c.s==='skip'||c.s==='skipped';
+    if(activeFilter==='err')     return c.s==='error'||c.s==='unhandled';
+    return true;
+  });
+
+  if(activeFilter==='update'){
+    $('dryHead').innerHTML=`<tr>
+      <th class="cb-cell" style="width:36px"><input type="checkbox" id="cbAll" checked onchange="toggleAll(this.checked)" title="Select / deselect all"/></th>
+      <th>Name</th><th>ID</th><th>Action</th><th>Field</th><th>Current value</th><th>New value</th>
+    </tr>`;
+    const rows=[];
+    for(const c of filtered){
+      const checked=c.selected!==false;
+      const totalRows=c.fUpd.length+(c.skips&&c.skips.length?1:0);
+      c.fUpd.forEach((fu,i)=>{
+        rows.push(`<tr data-idx="${c.idx}" class="${checked?'':'unchecked'}">
+          ${i===0?`<td class="cb-cell" rowspan="${totalRows}" style="vertical-align:middle;text-align:center"><input type="checkbox" id="cb_${c.idx}" ${checked?'checked':''} onchange="toggleRecord(${c.idx},this.checked)"/></td>`:''}
+          ${i===0?`<td rowspan="${totalRows}" style="vertical-align:middle;font-weight:500">${esc(c.name)}</td>`:''}
+          ${i===0?`<td rowspan="${totalRows}" style="vertical-align:middle;color:var(--text3);font-size:12px">${c.nid}</td>`:''}
+          <td><span class="badge b-info">${esc(fu.lbl)}</span></td>
+          <td style="font-size:12px;color:var(--text2)">${esc(fu.field)}</td>
+          <td><span class="del">${esc(trunc(fu.oldV))}</span></td>
+          <td><span class="add">${esc(trunc(String(fu.newV)))}</span></td>
+        </tr>`);
+      });
+      // Show any partial skips inline under the update row
+      if(c.skips&&c.skips.length){
+        rows.push(`<tr data-idx="${c.idx}" class="${checked?'':'unchecked'}">
+          <td colspan="4" style="font-size:11px;color:var(--warn-txt);padding:4px 11px">
+            ${c.skips.map(s=>`&#9888; ${esc(s)}`).join(' &nbsp;·&nbsp; ')}
+          </td>
+        </tr>`);
+      }
+    }
+    $('dryBody').innerHTML=rows.join('')||'<tr class="empty-row"><td colspan="7">No items</td></tr>';
+    updateSelCount();
+  } else if(activeFilter==='skipped'){
+    $('dryHead').innerHTML='<tr><th>Name</th><th>ID</th><th>Recommendation</th><th>Reason</th></tr>';
+    $('dryBody').innerHTML=filtered.map(c=>{
+      const reasons=(c.skips&&c.skips.length)?c.skips.join('; '):(c.note||c.rec||'');
+      return `<tr>
+        <td style="font-weight:500">${esc(c.name)}</td>
+        <td style="font-size:12px;color:var(--text3)">${c.nid||'—'}</td>
+        <td style="font-size:12px;color:var(--text2)">${esc(c.rec)}</td>
+        <td style="font-size:12px;color:var(--text2)">${esc(reasons)}</td>
+      </tr>`;
+    }).join('')||'<tr class="empty-row"><td colspan="4">No items</td></tr>';
+  } else {
+    const isMiscStatus = (s) => s==='manual'||s==='error'||s==='unhandled';
+    $('dryHead').innerHTML='<tr><th>Name</th><th>ID</th><th>Status</th><th>Note</th></tr>';
+    $('dryBody').innerHTML=filtered.map(c=>`<tr>
+      <td style="font-weight:500">${esc(c.name)}</td>
+      <td style="font-size:12px;color:var(--text3)">${c.nid||'—'}</td>
+      <td><span class="badge ${c.s==='manual'?'b-warn':'b-danger'}">${esc(c.s)}</span></td>
+      <td style="font-size:12px;color:var(--text2)">${esc(c.note||c.rec||'')}</td>
+    </tr>`).join('')||'<tr class="empty-row"><td colspan="4">No items</td></tr>';
+  }
+}
+
+async function doExecute(){
+  hideErr('e2');
+  const raw=st.changes.filter(c=>c.s==='update'&&c.selected!==false);
+  if(!raw.length){showErr('e2','No records selected. Check at least one row to proceed.');return;}
+
+  // Deduplicate by rid — merge fSet fields so the same Airtable record
+  // is never sent more than once per request (Airtable rejects duplicates)
+  const ridMap=new Map();
+  for(const c of raw){
+    if(ridMap.has(c.rid)){
+      // Merge this entry's fSet into the existing one
+      Object.assign(ridMap.get(c.rid).fSet, c.fSet);
+    } else {
+      ridMap.set(c.rid, {...c, fSet:{...c.fSet}});
+    }
+  }
+  const updates=[...ridMap.values()];
+
+  if(!confirm(`Apply ${updates.length} selected update${updates.length!==1?'s':''} to Airtable?\n\nConfirm you have already backed up the base.`)) return;
+
+  goTo(3);
+  st.results=[]; let done=0; const total=updates.length;
+  $('progCnt').textContent=`0 / ${total}`;
+
+  const tick=()=>{
+    $('progBar').style.width=Math.round(done/total*100)+'%';
+    $('progCnt').textContent=`${done} / ${total}`;
+  };
+
+  for(let i=0;i<updates.length;i+=10){
+    const batch=updates.slice(i,i+10);
+    try{
+      const resp=await fetch(
+        `https://api.airtable.com/v0/${encodeURIComponent(st.baseId)}/${encodeURIComponent(st.tableName)}`,
+        {method:'PATCH',headers:{Authorization:`Bearer ${st.apiKey}`,'Content-Type':'application/json'},
+         body:JSON.stringify({records:batch.map(c=>({id:c.rid,fields:c.fSet}))})}
+      );
+      if(!resp.ok){const d=await resp.json().catch(()=>({}));const msg=d.error?.message||`HTTP ${resp.status}`;
+        batch.forEach(c=>st.results.push({...c,xs:'error',xe:msg}));}
+      else batch.forEach(c=>st.results.push({...c,xs:'success'}));
+    }catch(e){batch.forEach(c=>st.results.push({...c,xs:'error',xe:e.message}));}
+    done+=batch.length; tick();
+    if(i+10<updates.length) await delay(260);
+  }
+
+  $('progLbl').textContent='Done!';
+  const ok=st.results.filter(r=>r.xs==='success').length;
+  const fail=st.results.filter(r=>r.xs==='error').length;
+  $('execMetrics').innerHTML=[
+    {l:'Updated',v:ok,c:'var(--success-txt)'},
+    {l:'Failed',v:fail,c:fail?'var(--danger-txt)':''},
+    {l:'Total',v:done,c:''},
+  ].map(m=>`<div class="metric"><div class="metric-lbl">${m.l}</div><div class="metric-val" style="color:${m.c||'inherit'}">${m.v}</div></div>`).join('');
+  $('execMetrics').style.display='grid';
+
+  if(fail){
+    const errs=st.results.filter(r=>r.xs==='error');
+    $('execErrors').innerHTML='<p style="font-size:13px;color:var(--danger-txt);margin-bottom:0.5rem">'+fail+' update(s) failed:</p>'+
+      errs.slice(0,10).map(r=>`<div style="font-size:12px;padding:5px 8px;background:var(--danger-bg);color:var(--danger-txt);border-radius:var(--radius);margin-bottom:3px">${esc(r.name)} (ID ${r.nid}): ${esc(r.xe)}</div>`).join('')+
+      (errs.length>10?`<p class="hint" style="margin-top:4px">${errs.length-10} more — download the log for the full list</p>`:'');
+  }
+  $('execDone').style.display='block';
+}
+
+function dlCSV(type){
+  let rows;
+  if(type==='dry'){
+    rows=[['Name','ID','Recommendation','Status','Selected','Field','Current value','New value','Skip reasons']];
+    st.changes.forEach(c=>{
+      if(c.s==='update'){
+        c.fUpd.forEach(f=>rows.push([c.name,c.nid,c.rec,'update',c.selected!==false?'yes':'no',f.field,f.oldV,f.newV,(c.skips||[]).join('; ')]));
+        if(!c.fUpd.length) rows.push([c.name,c.nid||'',c.rec,c.s,c.selected!==false?'yes':'no','','','',(c.skips||[]).join('; ')]);
+      } else {
+        rows.push([c.name,c.nid||'',c.rec,c.s,'n/a','','','',(c.skips||[c.note]||[]).join('; ')]);
+      }
+    });
+  } else {
+    rows=[['Name','ID','Recommendation','Status','Error']];
+    st.results.forEach(r=>rows.push([r.name,r.nid,r.rec,r.xs,r.xe||'']));
+  }
+  const csv=rows.map(r=>r.map(c=>`"${String(c||'').replace(/"/g,'""')}"`).join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=type==='dry'?'airtable_dry_run.csv':'airtable_results_log.csv';
+  a.click();
+}
+</script>
+</body>
+</html>

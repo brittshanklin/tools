@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Airtable — Find Duplicates</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #ffffff; --bg2: #f5f5f3; --bg3: #ededeb;
+    --text: #1a1a18; --text2: #6b6b67; --text3: #9b9b97;
+    --border: rgba(0,0,0,0.12); --border2: rgba(0,0,0,0.22);
+    --info-bg: #e6f1fb; --info-txt: #0c447c;
+    --warn-bg: #faeeda; --warn-txt: #854f0b;
+    --danger-bg: #fcebeb; --danger-txt: #a32d2d;
+    --success-bg: #eaf3de; --success-txt: #3b6d11;
+    --radius: 8px; --radius-lg: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a; --bg2: #242422; --bg3: #2c2c2a;
+      --text: #e8e8e4; --text2: #a0a09a; --text3: #68685f;
+      --border: rgba(255,255,255,0.1); --border2: rgba(255,255,255,0.2);
+      --info-bg: #042c53; --info-txt: #b5d4f4;
+      --warn-bg: #412402; --warn-txt: #fac775;
+      --danger-bg: #501313; --danger-txt: #f7c1c1;
+      --success-bg: #173404; --success-txt: #c0dd97;
+    }
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; background: var(--bg3); color: var(--text); min-height: 100vh; padding: 2rem 1rem; }
+  .container { max-width: 980px; margin: 0 auto; }
+  .header { margin-bottom: 2rem; }
+  .header h1 { font-size: 20px; font-weight: 500; margin-bottom: 4px; }
+  .header p { font-size: 13px; color: var(--text2); }
+  .card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 1.5rem; margin-bottom: 1rem; }
+  h2 { font-size: 17px; font-weight: 500; margin-bottom: 1.25rem; }
+  label { display: block; font-size: 13px; color: var(--text2); margin-bottom: 4px; }
+  input[type=text], input[type=password], select {
+    width: 100%; padding: 9px 11px; font-size: 14px;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    background: var(--bg); color: var(--text); outline: none; transition: box-shadow 0.15s;
+  }
+  input:focus, select:focus { box-shadow: 0 0 0 2px var(--border2); }
+  .hint { font-size: 11px; color: var(--text3); margin-top: 3px; }
+  .field-group { margin-bottom: 1rem; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 1.25rem; }
+  .metric { background: var(--bg2); border-radius: var(--radius); padding: 0.75rem 1rem; }
+  .metric-lbl { font-size: 12px; color: var(--text2); margin-bottom: 3px; }
+  .metric-val { font-size: 22px; font-weight: 500; }
+  button {
+    padding: 9px 16px; font-size: 13px; font-weight: 500;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    background: transparent; color: var(--text); cursor: pointer;
+    transition: background 0.15s, opacity 0.15s;
+  }
+  button:hover { background: var(--bg2); }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .btn-primary:hover { opacity: 0.85; background: var(--text); }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+  .filter-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .filter-row button.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .err { display: none; font-size: 13px; color: var(--danger-txt); background: var(--danger-bg); border-radius: var(--radius); padding: 0.6rem 0.875rem; margin-top: 0.75rem; }
+  .tbl-wrap { border: 0.5px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; overflow-x: auto; margin-bottom: 1rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 9px 11px; font-weight: 500; font-size: 12px; color: var(--text2); background: var(--bg2); border-bottom: 0.5px solid var(--border2); white-space: nowrap; }
+  td { padding: 8px 11px; border-bottom: 0.5px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--bg2); }
+  .group-header td { background: var(--bg2); font-weight: 500; font-size: 12px; color: var(--text2); padding: 6px 11px; border-bottom: 0.5px solid var(--border2); border-top: 0.5px solid var(--border2); }
+  .empty-row td { text-align: center; padding: 2.5rem; color: var(--text3); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius); font-size: 11px; font-weight: 500; }
+  .reason-tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: var(--radius); }
+  .r-both    { background: var(--info-bg);    color: var(--info-txt); }
+  .r-email   { background: var(--danger-bg);  color: var(--danger-txt); }
+  .r-name    { background: var(--warn-bg);    color: var(--warn-txt); }
+  .r-website { background: var(--success-bg); color: var(--success-txt); }
+  .conf-bar { display: inline-block; height: 6px; border-radius: 3px; background: var(--border2); position: relative; width: 60px; vertical-align: middle; margin-right: 6px; }
+  .conf-fill { height: 100%; border-radius: 3px; background: var(--text2); }
+  .progress-wrap { height: 4px; background: var(--bg2); border-radius: 2px; overflow: hidden; margin: 0.75rem 0; }
+  .progress-inner { height: 100%; width: 0%; background: var(--text); transition: width 0.1s; }
+  .prog-status { font-size: 13px; color: var(--text2); margin-bottom: 4px; }
+  .divider { border: none; border-top: 0.5px solid var(--border); margin: 1.25rem 0; }
+  .section-title { font-size: 12px; font-weight: 500; color: var(--text2); margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .mode-toggle { display: flex; gap: 0; margin-bottom: 1.5rem; border: 0.5px solid var(--border2); border-radius: var(--radius); overflow: hidden; width: fit-content; }
+  .mode-btn { border: none; border-radius: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: var(--text2); background: var(--bg); cursor: pointer; transition: background 0.15s, color 0.15s; }
+  .mode-btn.active { background: var(--text); color: var(--bg); }
+  .mode-btn:hover:not(.active) { background: var(--bg2); }
+  a.rec-link { color: var(--info-txt); text-decoration: none; font-size: 12px; }
+  a.rec-link:hover { text-decoration: underline; }
+  #results { display: none; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>Find duplicate records</h1>
+    <p>Scans an Airtable table and surfaces potential duplicates using fuzzy matching. Read-only — never writes to Airtable.</p>
+  </div>
+
+  <div class="card" id="configCard">
+    <h2>Configure</h2>
+
+    <!-- Mode selector -->
+    <div class="field-group">
+      <label>What are you scanning?</label>
+      <div class="mode-toggle">
+        <button class="mode-btn active" id="modeContacts" onclick="setMode('contacts')">Contacts</button>
+        <button class="mode-btn" id="modeOrgs" onclick="setMode('orgs')">Organizations</button>
+      </div>
+    </div>
+
+    <!-- Connection -->
+    <div class="field-group">
+      <label>Personal access token</label>
+      <input type="password" id="apiKey" placeholder="patXXXXXXXXXXXXXX"/>
+      <p class="hint">Needs <strong>data.records:read</strong> and <strong>schema.bases:read</strong> scopes.</p>
+    </div>
+    <div class="grid-2">
+      <div class="field-group">
+        <label>Base ID</label>
+        <input type="text" id="baseId" placeholder="appXXXXXXXXXXXXXX"/>
+      </div>
+      <div class="field-group">
+        <label>Table name (exact)</label>
+        <input type="text" id="tableName" placeholder="Contacts"/>
+      </div>
+    </div>
+
+    <!-- Field mapping — shown after connect -->
+    <div id="fieldMapping" style="display:none">
+      <hr class="divider"/>
+
+      <!-- Contacts fields -->
+      <div id="contactFields">
+        <div class="section-title">Contact fields</div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label>First name</label>
+            <select id="m_firstName"></select>
+          </div>
+          <div class="field-group">
+            <label>Last name</label>
+            <select id="m_lastName"></select>
+          </div>
+          <div class="field-group">
+            <label>Primary email</label>
+            <select id="m_email"></select>
+          </div>
+          <div class="field-group">
+            <label>Secondary email <span style="color:var(--text3);font-weight:400">(optional)</span></label>
+            <select id="m_secEmail"></select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Org fields -->
+      <div id="orgFields" style="display:none">
+        <div class="section-title">Organization fields</div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label>Organization name</label>
+            <select id="m_orgName"></select>
+          </div>
+          <div class="field-group">
+            <label>Website <span style="color:var(--text3);font-weight:400">(optional)</span></label>
+            <select id="m_website"></select>
+            <p class="hint">Compared by domain after stripping http/https/www</p>
+          </div>
+        </div>
+      </div>
+
+      <hr class="divider"/>
+      <div class="section-title">Sensitivity</div>
+      <div class="grid-2">
+        <div class="field-group">
+          <label>Name threshold — <span id="nameValLbl">75%</span></label>
+          <input type="range" id="nameSlider" min="40" max="99" value="75"
+            oninput="$('nameValLbl').textContent=this.value+'%'"/>
+          <p class="hint">Higher = fewer but more confident name matches.</p>
+        </div>
+        <div class="field-group" id="emailHintBox">
+          <label>Email / website matching</label>
+          <p style="font-size:13px;color:var(--text2);margin-top:8px" id="matchHint">
+            Emails are compared exactly (case-insensitive).
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div id="e0" class="err"></div>
+    <div class="btn-row">
+      <button class="btn-primary" onclick="handleConnect()" id="btnConnect">Connect &rarr;</button>
+      <button onclick="runScan()" id="btnScan" style="display:none" class="btn-primary">Scan for duplicates &rarr;</button>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div class="card" id="progressCard" style="display:none">
+    <p class="prog-status" id="progStatus">Fetching records…</p>
+    <div class="progress-wrap"><div class="progress-inner" id="progBar"></div></div>
+    <p style="font-size:12px;color:var(--text3)" id="progDetail"></p>
+  </div>
+
+  <!-- Results -->
+  <div id="results">
+    <div class="grid-4" id="metrics"></div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:8px">
+        <div class="filter-row" id="filterRow"></div>
+        <button onclick="dlCSV()">Download CSV</button>
+      </div>
+      <div class="tbl-wrap">
+        <table><thead id="tblHead"></thead><tbody id="tblBody"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const st = {
+  apiKey:'', baseId:'', tableName:'',
+  mode:'contacts',
+  fields:[], fm:{},
+  records:[], groups:[]
+};
+let activeFilter='all';
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const trunc=(s,n=38)=>{s=String(s||'');return s.length>n?s.slice(0,n)+'…':s;};
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+
+function showErr(id,msg){const e=$(id);e.textContent=msg;e.style.display='block';}
+function hideErr(id){const e=$(id);if(e){e.style.display='none';e.textContent='';}}
+
+// ── Mode toggle ───────────────────────────────────────────────────────────────
+function setMode(mode){
+  st.mode=mode;
+  $('modeContacts').className='mode-btn'+(mode==='contacts'?' active':'');
+  $('modeOrgs').className='mode-btn'+(mode==='orgs'?' active':'');
+  if($('fieldMapping').style.display!=='none'){
+    $('contactFields').style.display=mode==='contacts'?'':'none';
+    $('orgFields').style.display=mode==='orgs'?'':'none';
+    $('matchHint').textContent=mode==='contacts'
+      ?'Emails are compared exactly (case-insensitive).'
+      :'Websites are compared by domain after stripping http/https/www (exact domain match).';
+  }
+  // Update table name placeholder
+  $('tableName').placeholder=mode==='contacts'?'Contacts':'Organizations';
+}
+
+// ── Connect ───────────────────────────────────────────────────────────────────
+async function handleConnect(){
+  hideErr('e0');
+  const k=$('apiKey').value.trim(),b=$('baseId').value.trim(),t=$('tableName').value.trim();
+  if(!k||!b||!t){showErr('e0','Please fill in all three fields.');return;}
+  st.apiKey=k;st.baseId=b;st.tableName=t;
+  const btn=$('btnConnect');btn.textContent='Connecting…';btn.disabled=true;
+  try{
+    const resp=await fetch(
+      `https://api.airtable.com/v0/meta/bases/${encodeURIComponent(b)}/tables`,
+      {headers:{Authorization:`Bearer ${k}`}}
+    );
+    if(!resp.ok){const d=await resp.json().catch(()=>({}));throw new Error(d.error?.message||`API error ${resp.status}`);}
+    const meta=await resp.json();
+    const tbl=meta.tables?.find(t2=>t2.name.toLowerCase()===t.toLowerCase());
+    if(!tbl)throw new Error(`Table "${t}" not found. Check the name is exact.`);
+    st.tableId=tbl.id;
+    st.fields=tbl.fields.map(f=>f.name);
+    buildSelects();
+    $('fieldMapping').style.display='block';
+    $('contactFields').style.display=st.mode==='contacts'?'':'none';
+    $('orgFields').style.display=st.mode==='orgs'?'':'none';
+    $('matchHint').textContent=st.mode==='contacts'
+      ?'Emails are compared exactly (case-insensitive).'
+      :'Websites are compared by domain after stripping http/https/www (exact domain match).';
+    btn.style.display='none';
+    $('btnScan').style.display='inline-block';
+  }catch(e){showErr('e0','Connection failed: '+e.message);}
+  finally{btn.textContent='Connect →';btn.disabled=false;}
+}
+
+function makeOpts(guessTerms){
+  const guess=guessTerms?st.fields.find(f=>guessTerms.some(t=>f.toLowerCase().includes(t)))||'':'';
+  return '<option value="">— skip —</option>'+
+    st.fields.map(f=>`<option value="${esc(f)}"${f===guess?' selected':''}>${esc(f)}</option>`).join('');
+}
+
+function buildSelects(){
+  $('m_firstName').innerHTML=makeOpts(['first name','firstname']);
+  $('m_lastName').innerHTML=makeOpts(['last name','lastname','surname']);
+  $('m_email').innerHTML=makeOpts(['email']);
+  $('m_secEmail').innerHTML=makeOpts(['secondary email']);
+  $('m_orgName').innerHTML=makeOpts(['name']);
+  $('m_website').innerHTML=makeOpts(['website','url','web','site','linkedin']);
+}
+
+// ── Fuzzy matching ────────────────────────────────────────────────────────────
+function normalizeName(s){
+  return s.toLowerCase()
+    .replace(/\b(mr|mrs|ms|dr|md|phd|jr|sr|ii|iii|esq|prof|rev|dds|dvm|do|rn|np|pa|mba|jd|llm|cpa|cfa|pe|aia|fache|mha|mph|msh|mshi|rhia|mpi)\.?\b/g,' ')
+    .replace(/[^a-z\s]/g,'')
+    .replace(/\s+/g,' ').trim();
+}
+
+function normalizeOrgName(s){
+  return s.toLowerCase()
+    .replace(/[^a-z0-9\s]/g,'')
+    .replace(/\b(the|of|and|for|a|an|inc|llc|ltd|co|corp|university|college|center|centre|department|dept|health|system|systems|services|solutions|group|association|foundation|institute|hospital|medical|county|city|state|national|regional|kansas|missouri|greater|metro|area)\b/g,' ')
+    .replace(/\s+/g,' ').trim();
+}
+
+function tokenSim(a,b,normFn){
+  const na=normFn(a),nb=normFn(b);
+  if(!na||!nb)return 0;
+  if(na===nb)return 1;
+  const setA=new Set(na.split(' ').filter(Boolean));
+  const setB=new Set(nb.split(' ').filter(Boolean));
+  let overlap=0;setA.forEach(t=>{if(setB.has(t))overlap++;});
+  return overlap/Math.max(setA.size,setB.size);
+}
+
+function bigramSim(a,b){
+  const bg=s=>{const r=new Set();for(let i=0;i<s.length-1;i++)r.add(s.slice(i,i+2));return r;};
+  const ba=bg(a),bb=bg(b);
+  if(!ba.size||!bb.size)return 0;
+  let shared=0;ba.forEach(g=>{if(bb.has(g))shared++;});
+  return(2*shared)/(ba.size+bb.size);
+}
+
+function nameSimilarity(a,b){
+  const na=normalizeName(a),nb=normalizeName(b);
+  if(!na||!nb)return 0;
+  if(na===nb)return 1;
+  const partsA=na.split(' ').filter(Boolean);
+  const partsB=nb.split(' ').filter(Boolean);
+  const lastMatch=partsA.length>0&&partsB.length>0&&
+    partsA[partsA.length-1]===partsB[partsB.length-1];
+  const tok=tokenSim(a,b,normalizeName);
+  const char=bigramSim(na,nb);
+  let score=Math.max(tok,char*0.85);
+  if(lastMatch)score=Math.max(score,0.65);
+  return score;
+}
+
+function orgNameSimilarity(a,b){
+  const tok=tokenSim(a,b,normalizeOrgName);
+  const char=bigramSim(normalizeOrgName(a),normalizeOrgName(b));
+  return Math.max(tok,char*0.85);
+}
+
+function extractDomain(url){
+  if(!url)return null;
+  const s=String(url).toLowerCase().trim()
+    .replace(/^https?:\/\//,'')
+    .replace(/^www\./,'')
+    .split('/')[0]
+    .split('?')[0]
+    .trim();
+  return s||null;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function getAllEmails(rec){
+  const out=[];
+  const add=v=>{v=String(v||'').toLowerCase().trim();if(v)out.push(v);};
+  if(st.fm.email)   add(rec.fields[st.fm.email]);
+  if(st.fm.secEmail)add(rec.fields[st.fm.secEmail]);
+  return out;
+}
+
+function getDisplayName(rec){
+  if(st.mode==='contacts'){
+    const fn=String(rec.fields[st.fm.firstName]||'').trim();
+    const ln=String(rec.fields[st.fm.lastName]||'').trim();
+    return[fn,ln].filter(Boolean).join(' ')||'(no name)';
+  } else {
+    return String(rec.fields[st.fm.orgName]||'').trim()||'(no name)';
+  }
+}
+
+// ── Fetch ─────────────────────────────────────────────────────────────────────
+async function fetchAll(){
+  const all=[];let offset=null,pg=0;
+  do{
+    let url=`https://api.airtable.com/v0/${encodeURIComponent(st.baseId)}/${encodeURIComponent(st.tableName)}`;
+    if(offset)url+='?offset='+encodeURIComponent(offset);
+    const r=await fetch(url,{headers:{Authorization:`Bearer ${st.apiKey}`}});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error?.message||'Fetch error '+r.status);}
+    const d=await r.json();
+    all.push(...d.records);offset=d.offset;pg++;
+    if(pg>1)await delay(250);
+  }while(offset);
+  return all;
+}
+
+// ── Scan ──────────────────────────────────────────────────────────────────────
+async function runScan(){
+  hideErr('e0');
+
+  // Read field mappings
+  if(st.mode==='contacts'){
+    st.fm.firstName=$('m_firstName').value;
+    st.fm.lastName=$('m_lastName').value;
+    st.fm.email=$('m_email').value;
+    st.fm.secEmail=$('m_secEmail').value;
+    if(!st.fm.firstName&&!st.fm.lastName){
+      showErr('e0','Map at least one name field to scan contacts.');return;
+    }
+  } else {
+    st.fm.orgName=$('m_orgName').value;
+    st.fm.website=$('m_website').value;
+    if(!st.fm.orgName){
+      showErr('e0','Map the organization name field to proceed.');return;
+    }
+  }
+
+  const nameThreshold=parseInt($('nameSlider').value)/100;
+  $('configCard').style.opacity='0.5';
+  $('configCard').style.pointerEvents='none';
+  $('progressCard').style.display='block';
+  $('results').style.display='none';
+  $('progBar').style.width='0%';
+
+  try{
+    $('progStatus').textContent='Fetching records…';
+    st.records=await fetchAll();
+    $('progDetail').textContent=`${st.records.length} records loaded`;
+    $('progBar').style.width='25%';
+
+    $('progStatus').textContent='Scanning for duplicates…';
+    st.groups=st.mode==='contacts'
+      ?await findContactDupes(nameThreshold)
+      :await findOrgDupes(nameThreshold);
+    $('progBar').style.width='100%';
+    $('progStatus').textContent='Done';
+
+    activeFilter='all';
+    renderResults();
+    $('results').style.display='block';
+  }catch(e){
+    showErr('e0','Scan failed: '+e.message);
+  }
+  $('progressCard').style.display='none';
+  $('configCard').style.opacity='';
+  $('configCard').style.pointerEvents='';
+}
+
+async function findContactDupes(threshold){
+  const recs=st.records,n=recs.length,groups=[],total=n*(n-1)/2;
+  let comparisons=0;
+  for(let i=0;i<n;i++){
+    for(let j=i+1;j<n;j++){
+      comparisons++;
+      if(comparisons%5000===0){
+        $('progBar').style.width=(25+Math.round(comparisons/total*70))+'%';
+        $('progDetail').textContent=`${comparisons.toLocaleString()} of ${total.toLocaleString()} pairs`;
+        await delay(0);
+      }
+      const a=recs[i],b=recs[j];
+      const nameA=getDisplayName(a),nameB=getDisplayName(b);
+      const emails1=getAllEmails(a),emails2=getAllEmails(b);
+      const emailMatch=emails1.length>0&&emails2.length>0&&
+        emails1.some(e=>emails2.includes(e));
+      const nameScore=nameA&&nameA!=='(no name)'&&nameB&&nameB!=='(no name)'
+        ?nameSimilarity(nameA,nameB):0;
+      const nameMatch=nameScore>=threshold;
+
+      if(!emailMatch&&!nameMatch)continue;
+
+      let reason,confidence;
+      if(emailMatch&&nameMatch){
+        reason='both';
+        confidence=Math.min(100,Math.round(nameScore*100+15));
+      } else if(emailMatch){
+        reason='email';confidence=100;
+      } else {
+        reason='name';confidence=Math.round(nameScore*100);
+      }
+      mergeGroup(groups,a,b,reason,confidence);
+    }
+  }
+  return finalizeGroups(groups);
+}
+
+async function findOrgDupes(threshold){
+  const recs=st.records,n=recs.length,groups=[],total=n*(n-1)/2;
+  let comparisons=0;
+  for(let i=0;i<n;i++){
+    for(let j=i+1;j<n;j++){
+      comparisons++;
+      if(comparisons%5000===0){
+        $('progBar').style.width=(25+Math.round(comparisons/total*70))+'%';
+        $('progDetail').textContent=`${comparisons.toLocaleString()} of ${total.toLocaleString()} pairs`;
+        await delay(0);
+      }
+      const a=recs[i],b=recs[j];
+      const nameA=String(a.fields[st.fm.orgName]||'').trim();
+      const nameB=String(b.fields[st.fm.orgName]||'').trim();
+      const nameScore=nameA&&nameB?orgNameSimilarity(nameA,nameB):0;
+      const nameMatch=nameScore>=threshold;
+
+      // Website domain match
+      const domainA=st.fm.website?extractDomain(a.fields[st.fm.website]):null;
+      const domainB=st.fm.website?extractDomain(b.fields[st.fm.website]):null;
+      const websiteMatch=!!(domainA&&domainB&&domainA===domainB);
+
+      if(!nameMatch&&!websiteMatch)continue;
+
+      let reason,confidence;
+      if(nameMatch&&websiteMatch){
+        // Both signals — high confidence
+        reason='both';
+        confidence=Math.min(100,Math.round(nameScore*100+20));
+      } else if(websiteMatch){
+        reason='website';confidence=90;
+      } else {
+        reason='name';confidence=Math.round(nameScore*100);
+      }
+      mergeGroup(groups,a,b,reason,confidence);
+    }
+  }
+  return finalizeGroups(groups);
+}
+
+function mergeGroup(groups,a,b,reason,confidence){
+  let group=groups.find(g=>g.ids.has(a.id)||g.ids.has(b.id));
+  if(group){
+    group.ids.add(a.id);group.ids.add(b.id);
+    // Escalate reason to most informative
+    const rank={name:0,email:1,website:1,both:2};
+    if(rank[reason]>rank[group.reason])group.reason=reason;
+    group.confidence=Math.max(group.confidence,confidence);
+  } else {
+    groups.push({ids:new Set([a.id,b.id]),reason,confidence});
+  }
+}
+
+function finalizeGroups(groups){
+  const recById=new Map(st.records.map(r=>[r.id,r]));
+  return groups
+    .map(g=>({
+      records:[...g.ids].map(id=>recById.get(id)).filter(Boolean),
+      reason:g.reason,confidence:g.confidence
+    }))
+    .sort((a,b)=>b.confidence-a.confidence);
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+const reasonLabels={
+  both:   st=>st.mode==='orgs'?'name + website':'name + email',
+  email:  ()=>'email match',
+  name:   ()=>'name match',
+  website:()=>'website match',
+};
+
+function renderResults(){
+  const G=st.groups;
+  const cnt={
+    all:G.length,
+    both:G.filter(g=>g.reason==='both').length,
+    email:G.filter(g=>g.reason==='email').length,
+    name:G.filter(g=>g.reason==='name').length,
+    website:G.filter(g=>g.reason==='website').length,
+  };
+  const totalRecs=new Set(G.flatMap(g=>g.records.map(r=>r.id))).size;
+  const isOrgs=st.mode==='orgs';
+
+  $('metrics').innerHTML=[
+    {l:'Duplicate groups', v:cnt.all,      c:''},
+    {l:'Records affected', v:totalRecs,    c:''},
+    {l:isOrgs?'Name + website':'Name + email',v:cnt.both,c:cnt.both?'var(--info-txt)':''},
+    {l:isOrgs?'Name only':'Name only',     v:cnt.name, c:cnt.name?'var(--warn-txt)':''},
+  ].map(m=>`<div class="metric"><div class="metric-lbl">${m.l}</div><div class="metric-val"${m.c?` style="color:${m.c}"`:''}>${m.v}</div></div>`).join('');
+
+  const filters=[
+    {k:'all',     l:'All',                  n:cnt.all},
+    {k:'both',    l:isOrgs?'Name+website':'Name+email', n:cnt.both},
+    {k:'name',    l:'Name only',            n:cnt.name},
+  ];
+  if(isOrgs&&cnt.website) filters.push({k:'website',l:'Website only',n:cnt.website});
+  if(!isOrgs&&cnt.email)  filters.push({k:'email',  l:'Email only',  n:cnt.email});
+
+  $('filterRow').innerHTML=filters
+    .map(f=>`<button class="${activeFilter===f.k?'active':''}" onclick="setFilt('${f.k}')">${f.l} (${f.n})</button>`)
+    .join('');
+  renderTbl();
+}
+
+function setFilt(f){activeFilter=f;renderResults();}
+
+function renderTbl(){
+  const isOrgs=st.mode==='orgs';
+  const filtered=activeFilter==='all'?st.groups:st.groups.filter(g=>g.reason===activeFilter);
+
+  // Build header
+  const cols=isOrgs
+    ?['Name','Website','Match','Confidence','Open']
+    :['Name','Email','Secondary email','Match','Confidence','Open'];
+  $('tblHead').innerHTML='<tr><th>#</th>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr>';
+
+  if(!filtered.length){
+    $('tblBody').innerHTML=`<tr class="empty-row"><td colspan="${cols.length+1}">No duplicates found</td></tr>`;
+    return;
+  }
+
+  const fm=st.fm;
+  const rows=[];
+  filtered.forEach((g,gi)=>{
+    const rClass=`r-${g.reason}`;
+    const rLabel=g.reason==='both'?(isOrgs?'name + website':'name + email')
+      :g.reason==='website'?'website match'
+      :g.reason==='email'?'email match':'name match';
+    const confPct=Math.min(100,g.confidence);
+
+    rows.push(`<tr class="group-header">
+      <td colspan="${cols.length+1}">
+        Group ${gi+1} &nbsp;
+        <span class="reason-tag ${rClass}">${rLabel}</span>
+        &nbsp;<span style="font-size:11px;color:var(--text3)">${confPct}% confidence</span>
+      </td>
+    </tr>`);
+
+    g.records.forEach(rec=>{
+      const name=getDisplayName(rec);
+      const url=`https://airtable.com/${st.baseId}/${st.tableId}/${rec.id}`;
+      const shortId=rec.id.slice(-6);
+      const confBar=`<span class="conf-bar"><span class="conf-fill" style="width:${confPct}%"></span></span>${confPct}%`;
+
+      if(isOrgs){
+        const website=String(rec.fields[fm.website]||'');
+        rows.push(`<tr>
+          <td style="color:var(--text3);font-size:11px">${shortId}</td>
+          <td style="font-weight:500">${esc(name)}</td>
+          <td style="font-size:12px;color:var(--text2)">${esc(trunc(website,44))}</td>
+          <td></td>
+          <td style="font-size:12px;white-space:nowrap">${confBar}</td>
+          <td><a class="rec-link" href="${esc(url)}" target="_blank">Open ↗</a></td>
+        </tr>`);
+      } else {
+        const email=String(rec.fields[fm.email]||'');
+        const sec=String(rec.fields[fm.secEmail]||'');
+        rows.push(`<tr>
+          <td style="color:var(--text3);font-size:11px">${shortId}</td>
+          <td style="font-weight:500">${esc(name)}</td>
+          <td style="font-size:12px">${esc(trunc(email))}</td>
+          <td style="font-size:12px;color:var(--text2)">${esc(trunc(sec))}</td>
+          <td></td>
+          <td style="font-size:12px;white-space:nowrap">${confBar}</td>
+          <td><a class="rec-link" href="${esc(url)}" target="_blank">Open ↗</a></td>
+        </tr>`);
+      }
+    });
+  });
+  $('tblBody').innerHTML=rows.join('');
+}
+
+// ── CSV ───────────────────────────────────────────────────────────────────────
+function dlCSV(){
+  const isOrgs=st.mode==='orgs';
+  const fm=st.fm;
+  const filtered=activeFilter==='all'?st.groups:st.groups.filter(g=>g.reason===activeFilter);
+  const header=isOrgs
+    ?['Group','Record ID','Name','Website','Match reason','Confidence']
+    :['Group','Record ID','Name','Email','Secondary email','Match reason','Confidence'];
+  const rows=[header];
+  filtered.forEach((g,gi)=>{
+    g.records.forEach(rec=>{
+      const name=getDisplayName(rec);
+      const base=isOrgs
+        ?[String(rec.fields[fm.website]||'')]
+        :[String(rec.fields[fm.email]||''),String(rec.fields[fm.secEmail]||'')];
+      rows.push([gi+1,rec.id,name,...base,g.reason,g.confidence+'%']);
+    });
+    rows.push(new Array(header.length).fill(''));
+  });
+  const csv=rows.map(r=>r.map(c=>`"${String(c||'').replace(/"/g,'""')}"`).join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=`duplicate_${st.mode}.csv`;
+  a.click();
+}
+</script>
+</body>
+</html>

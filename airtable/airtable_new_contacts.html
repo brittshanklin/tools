@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Airtable New Contacts</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #ffffff; --bg2: #f5f5f3; --bg3: #ededeb;
+    --text: #1a1a18; --text2: #6b6b67; --text3: #9b9b97;
+    --border: rgba(0,0,0,0.12); --border2: rgba(0,0,0,0.22);
+    --info-bg: #e6f1fb; --info-txt: #0c447c;
+    --warn-bg: #faeeda; --warn-txt: #854f0b;
+    --danger-bg: #fcebeb; --danger-txt: #a32d2d;
+    --success-bg: #eaf3de; --success-txt: #3b6d11;
+    --radius: 8px; --radius-lg: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a; --bg2: #242422; --bg3: #2c2c2a;
+      --text: #e8e8e4; --text2: #a0a09a; --text3: #68685f;
+      --border: rgba(255,255,255,0.1); --border2: rgba(255,255,255,0.2);
+      --info-bg: #042c53; --info-txt: #b5d4f4;
+      --warn-bg: #412402; --warn-txt: #fac775;
+      --danger-bg: #501313; --danger-txt: #f7c1c1;
+      --success-bg: #173404; --success-txt: #c0dd97;
+    }
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; background: var(--bg3); color: var(--text); min-height: 100vh; padding: 2rem 1rem; }
+  .container { max-width: 900px; margin: 0 auto; }
+  .header { margin-bottom: 2rem; }
+  .header h1 { font-size: 20px; font-weight: 500; margin-bottom: 4px; }
+  .header p { font-size: 13px; color: var(--text2); }
+  .step-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 2rem; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border2); transition: background 0.2s; }
+  .dot.on { background: var(--text); }
+  .line { flex: 1; height: 0.5px; background: var(--border); }
+  .step { display: none; }
+  .step.active { display: block; }
+  .card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 1.5rem; margin-bottom: 1rem; }
+  h2 { font-size: 17px; font-weight: 500; margin-bottom: 1.25rem; }
+  label { display: block; font-size: 13px; color: var(--text2); margin-bottom: 4px; }
+  input[type=text], input[type=password], input[type=number], select {
+    width: 100%; padding: 9px 11px; font-size: 14px;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    background: var(--bg); color: var(--text); outline: none;
+    transition: box-shadow 0.15s;
+  }
+  input:focus, select:focus { box-shadow: 0 0 0 2px var(--border2); }
+  .hint { font-size: 11px; color: var(--text3); margin-top: 3px; }
+  .field-group { margin-bottom: 1rem; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 1.25rem; }
+  .metric { background: var(--bg2); border-radius: var(--radius); padding: 0.75rem 1rem; }
+  .metric-lbl { font-size: 12px; color: var(--text2); margin-bottom: 3px; }
+  .metric-val { font-size: 22px; font-weight: 500; }
+  button {
+    padding: 9px 16px; font-size: 13px; font-weight: 500;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    background: transparent; color: var(--text); cursor: pointer;
+    transition: background 0.15s, opacity 0.15s;
+  }
+  button:hover { background: var(--bg2); }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .btn-primary:hover { opacity: 0.85; background: var(--text); }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+  .filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 1rem; align-items: center; }
+  .filter-row button.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .sel-count { font-size: 12px; color: var(--text2); margin-left: auto; }
+  .err {
+    display: none; font-size: 13px; color: var(--danger-txt);
+    background: var(--danger-bg); border-radius: var(--radius);
+    padding: 0.6rem 0.875rem; margin-top: 0.75rem;
+  }
+  .tbl-wrap { border: 0.5px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; overflow-x: auto; margin-bottom: 1rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 9px 11px; font-weight: 500; font-size: 12px; color: var(--text2); background: var(--bg2); border-bottom: 0.5px solid var(--border2); white-space: nowrap; }
+  td { padding: 8px 11px; border-bottom: 0.5px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--bg2); }
+  tr.unchecked td { opacity: 0.35; }
+  tr.unchecked td.cb-cell { opacity: 1; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius); font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .b-info { background: var(--info-bg); color: var(--info-txt); }
+  .b-warn { background: var(--warn-bg); color: var(--warn-txt); }
+  .b-danger { background: var(--danger-bg); color: var(--danger-txt); }
+  .b-success { background: var(--success-bg); color: var(--success-txt); }
+  .upload-zone { cursor: pointer; }
+  .upload-zone-inner {
+    border: 0.5px dashed var(--border2); border-radius: var(--radius-lg);
+    padding: 2rem; text-align: center; transition: background 0.15s; pointer-events: none;
+  }
+  .upload-zone:hover .upload-zone-inner { background: var(--bg2); }
+  .upload-zone p { font-size: 14px; margin-bottom: 4px; }
+  .progress-wrap { height: 4px; background: var(--bg2); border-radius: 2px; overflow: hidden; margin: 0.5rem 0; }
+  .progress-inner { height: 100%; width: 0%; background: var(--text); transition: width 0.3s; }
+  .prog-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; color: var(--text2); }
+  .section-title { font-size: 13px; font-weight: 500; color: var(--text2); margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .map-section { margin-bottom: 1.5rem; }
+  .empty-row td { text-align: center; padding: 2.5rem; color: var(--text3); }
+  input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--text); vertical-align: middle; }
+  .conf-high { color: var(--success-txt); font-size: 11px; }
+  .conf-low  { color: var(--warn-txt);    font-size: 11px; }
+  .conf-none { color: var(--danger-txt);  font-size: 11px; }
+  .sub-row td { background: var(--bg2); font-size: 11px; padding: 3px 11px 6px; border-bottom: 0.5px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>Airtable — add new contacts</h1>
+    <p>Import new contacts from a spreadsheet with deduplication and organization fuzzy matching.</p>
+  </div>
+
+  <div class="step-bar">
+    <div class="dot on" id="d0"></div><div class="line"></div>
+    <div class="dot" id="d1"></div><div class="line"></div>
+    <div class="dot" id="d2"></div><div class="line"></div>
+    <div class="dot" id="d3"></div>
+  </div>
+
+  <!-- Step 0: Connect -->
+  <div class="step active" id="s0">
+    <div class="card">
+      <h2>Connect to Airtable</h2>
+      <div class="field-group">
+        <label>Personal access token</label>
+        <input type="password" id="apiKey" placeholder="patXXXXXXXXXXXXXX"/>
+        <p class="hint">Needs <strong>data.records:read</strong>, <strong>data.records:write</strong>, and <strong>schema.bases:read</strong> scopes.</p>
+      </div>
+      <div class="grid-2">
+        <div class="field-group">
+          <label>Base ID</label>
+          <input type="text" id="baseId" placeholder="appXXXXXXXXXXXXXX"/>
+          <p class="hint">From the Airtable URL: airtable.com/<strong>appXXXX</strong>/…</p>
+        </div>
+        <div class="field-group">
+          <label>Contacts table name (exact)</label>
+          <input type="text" id="tableName" placeholder="Contacts"/>
+        </div>
+      </div>
+      <div class="field-group">
+        <label>Upload your spreadsheet</label>
+        <label class="upload-zone" id="uploadZone">
+          <input type="file" id="fileIn" accept=".xlsx,.xls,.csv" style="display:none"/>
+          <div class="upload-zone-inner">
+            <p id="uploadLbl">Click to select file</p>
+            <p class="hint">.xlsx, .xls, or .csv accepted</p>
+          </div>
+        </label>
+      </div>
+      <div id="e0" class="err"></div>
+      <div class="btn-row">
+        <button class="btn-primary" onclick="step0Next()" id="btn0">Connect and discover fields &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 1: Map fields -->
+  <div class="step" id="s1">
+    <div class="card">
+      <h2>Map fields</h2>
+      <p style="font-size:13px;color:var(--text2);margin-bottom:1.5rem">Match each source column to its Airtable field. All are optional except Email (used for deduplication).</p>
+      <div class="map-section">
+        <div class="section-title">Contact fields</div>
+        <div class="grid-2" id="mapContact"></div>
+      </div>
+      <div class="map-section">
+        <div class="section-title">Source columns (left side of spreadsheet)</div>
+        <div class="grid-2" id="mapSource"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">
+        <div class="field-group">
+          <label>Organization match threshold</label>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
+            <input type="range" id="confSlider" min="30" max="90" value="70" style="flex:1" oninput="$('confVal').textContent=this.value+'%'"/>
+            <span id="confVal" style="font-size:13px;font-weight:500;min-width:36px">70%</span>
+          </div>
+          <p class="hint">Above this score the org is linked. Below it, contact is still created but org is left blank.</p>
+        </div>
+        <div class="field-group">
+          <label>Name dedup threshold</label>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
+            <input type="range" id="nameSlider" min="30" max="99" value="80" style="flex:1" oninput="$('nameVal').textContent=this.value+'%'"/>
+            <span id="nameVal" style="font-size:13px;font-weight:500;min-width:36px">80%</span>
+          </div>
+          <p class="hint">Above this score = definite duplicate (skip). Below = flagged as possible duplicate for review.</p>
+        </div>
+      </div>
+      <div id="e1" class="err"></div>
+      <div class="btn-row">
+        <button onclick="goTo(0)">&larr; Back</button>
+        <button class="btn-primary" onclick="step1Next()" id="btn1">Preview new contacts &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Preview -->
+  <div class="step" id="s2">
+    <div class="card">
+      <h2>Preview</h2>
+      <div class="grid-4" id="dryMetrics"></div>
+      <div class="filter-row" id="filterRow"></div>
+      <div class="tbl-wrap"><table><thead id="dryHead"></thead><tbody id="dryBody"></tbody></table></div>
+      <div id="e2" class="err"></div>
+      <div class="btn-row">
+        <button onclick="goTo(1)">&larr; Back</button>
+        <button class="btn-primary" onclick="doCreate()" id="btnCreate">Create selected contacts</button>
+        <button onclick="dlCSV('preview')">Download preview CSV</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Execute -->
+  <div class="step" id="s3">
+    <div class="card">
+      <h2>Creating contacts</h2>
+      <div class="prog-row">
+        <span id="progLbl">Creating records…</span>
+        <span id="progCnt">0 / 0</span>
+      </div>
+      <div class="progress-wrap"><div class="progress-inner" id="progBar"></div></div>
+      <div class="grid-3" id="execMetrics" style="display:none;margin-top:1.5rem"></div>
+      <div id="execErrors" style="margin-top:0.75rem"></div>
+      <div id="execDone" style="display:none;margin-top:1rem">
+        <div class="btn-row">
+          <button onclick="dlCSV('results')">Download results log</button>
+          <button onclick="goTo(2)">&larr; Back to preview</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const st = {
+  apiKey:'', baseId:'', tableName:'',
+  rows:null, contactFields:[], sourceColumns:[],
+  fm:{}, srcMap:{},
+  existingEmails:new Set(),
+  existingContacts:[],
+  orgRecords:[],
+  contacts:[], results:[]
+};
+let activeFilter = 'create';
+let _idx = 0;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const trunc = (s,n=44) => { s=String(s||''); return s.length>n?s.slice(0,n)+'…':s; };
+const delay = ms => new Promise(r => setTimeout(r,ms));
+
+function showErr(id,msg){const e=$(id);e.textContent=msg;e.style.display='block';}
+function hideErr(id){const e=$(id);if(e){e.style.display='none';e.textContent='';}}
+
+function goTo(n){
+  for(let i=0;i<=3;i++){
+    const s=$('s'+i);if(s)s.className='step'+(i===n?' active':'');
+    const d=$('d'+i);if(d)d.className='dot'+(i<=n?' on':'');
+  }
+}
+
+// ── File upload ───────────────────────────────────────────────────────────────
+function loadFile(f){
+  const r=new FileReader();
+  r.onload=evt=>{
+    try{
+      const data=new Uint8Array(evt.target.result);
+      const wb=XLSX.read(data,{type:'array'});
+      st.rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+      st.sourceColumns=st.rows.length?Object.keys(st.rows[0]):[];
+      $('uploadLbl').textContent='✓ '+f.name+' ('+st.rows.length+' rows)';
+    }catch(err){
+      $('uploadLbl').textContent='Error reading file — is it a valid .xlsx or .csv?';
+    }
+  };
+  r.onerror=()=>{$('uploadLbl').textContent='Error reading file — try again';};
+  r.readAsArrayBuffer(f);
+}
+
+$('fileIn').addEventListener('change',function(e){
+  const f=e.target.files[0];if(!f)return;
+  $('uploadLbl').textContent='Reading…';
+  loadFile(f);
+});
+
+const uz=$('uploadZone');
+uz.addEventListener('dragover',e=>{e.preventDefault();e.stopPropagation();uz.querySelector('.upload-zone-inner').style.background='var(--bg2)';});
+uz.addEventListener('dragleave',()=>{uz.querySelector('.upload-zone-inner').style.background='';});
+uz.addEventListener('drop',e=>{
+  e.preventDefault();e.stopPropagation();
+  uz.querySelector('.upload-zone-inner').style.background='';
+  const f=e.dataTransfer.files[0];if(f)loadFile(f);
+});
+
+// ── Step 0 ────────────────────────────────────────────────────────────────────
+async function step0Next(){
+  hideErr('e0');
+  const k=$('apiKey').value.trim(),b=$('baseId').value.trim(),t=$('tableName').value.trim();
+  if(!k||!b||!t){showErr('e0','Please fill in all fields.');return;}
+  if(!st.rows){showErr('e0','Please upload your spreadsheet first.');return;}
+  st.apiKey=k;st.baseId=b;st.tableName=t;
+  const btn=$('btn0');btn.textContent='Connecting…';btn.disabled=true;
+  try{
+    const metaResp=await fetch(
+      `https://api.airtable.com/v0/meta/bases/${encodeURIComponent(b)}/tables`,
+      {headers:{Authorization:`Bearer ${k}`}}
+    );
+    if(!metaResp.ok){const d=await metaResp.json().catch(()=>({}));throw new Error(d.error?.message||`API error ${metaResp.status}`);}
+    const metaData=await metaResp.json();
+    const tableObj=metaData.tables?.find(tbl=>tbl.name.toLowerCase()===t.toLowerCase());
+    if(!tableObj)throw new Error(`Table "${t}" not found. Check the name is exact.`);
+    st.contactFields=tableObj.fields.map(f=>f.name);
+    buildMapUI();
+    goTo(1);
+  }catch(e){showErr('e0','Connection failed: '+e.message);}
+  finally{btn.textContent='Connect and discover fields →';btn.disabled=false;}
+}
+
+// ── Field mapping UI ──────────────────────────────────────────────────────────
+function fieldSelect(key,label,hint,fields,guessTerms){
+  const guess=guessTerms?fields.find(f=>guessTerms.some(t=>f.toLowerCase().includes(t)))||'':'';
+  st.fm[key]=st.fm[key]||guess;
+  const none='<option value="">— skip —</option>';
+  const opts=fields.map(f=>`<option value="${esc(f)}"${f===(st.fm[key])?' selected':''}>${esc(f)}</option>`).join('');
+  return `<div class="field-group">
+    <label>${label}</label>
+    <select id="m_${key}">${none}${opts}</select>
+    ${hint?`<p class="hint">${hint}</p>`:''}
+  </div>`;
+}
+
+function srcSelect(key,label,hint){
+  const cols=st.sourceColumns;
+  const guess=cols.find(c=>c.toLowerCase().includes(key.toLowerCase().replace('src_','')))||'';
+  st.srcMap[key]=st.srcMap[key]||guess;
+  const none='<option value="">— not in spreadsheet —</option>';
+  const opts=cols.map(c=>`<option value="${esc(c)}"${c===(st.srcMap[key])?' selected':''}>${esc(c)}</option>`).join('');
+  return `<div class="field-group">
+    <label>${label}</label>
+    <select id="src_${key}">${none}${opts}</select>
+    ${hint?`<p class="hint">${hint}</p>`:''}
+  </div>`;
+}
+
+function buildMapUI(){
+  const f=st.contactFields;
+  $('mapContact').innerHTML=
+    fieldSelect('email',     'Email field',          'Used for dedup check',                        f,['email'])+
+    fieldSelect('firstName', 'First name field',     '',                                             f,['first name','firstname'])+
+    fieldSelect('lastName',  'Last name field',      '',                                             f,['last name','lastname','surname'])+
+    fieldSelect('title',     'Title / role field',   '',                                             f,['title','role'])+
+    fieldSelect('phone',     'Phone field',          '',                                             f,['phone'])+
+    fieldSelect('secEmail',  'Secondary email field','',                                             f,['secondary email'])+
+    fieldSelect('org',       'Organization field',   'Must be the linked record field',              f,['organization','org','company'])+
+    fieldSelect('source',    'Source / status field','Optional — tag new records with a value',      f,['source','status']);
+
+  $('mapSource').innerHTML=
+    srcSelect('Email Address','Source: email column',          'Usually "Email Address"')+
+    srcSelect('First Name',   'Source: first name column',     '')+
+    srcSelect('Last Name',    'Source: last name column',      '')+
+    srcSelect('Title/Role',   'Source: title / role column',   '')+
+    srcSelect('Phone',        'Source: phone column',          '')+
+    srcSelect('Secondary Email','Source: secondary email column','')+
+    srcSelect('Organization', 'Source: organization column',   '');
+}
+
+// ── Step 1 ────────────────────────────────────────────────────────────────────
+async function step1Next(){
+  hideErr('e1');
+  ['email','firstName','lastName','title','phone','secEmail','org','source'].forEach(k=>{
+    const el=$('m_'+k);if(el)st.fm[k]=el.value;
+  });
+  ['Email Address','First Name','Last Name','Title/Role','Phone','Secondary Email','Organization'].forEach(k=>{
+    const el=$('src_'+k);if(el)st.srcMap[k]=el.value;
+  });
+  if(!st.fm.email){showErr('e1','Email field mapping is required for deduplication.');return;}
+  const confThreshold=parseInt($('confSlider').value)/100;
+  const nameThreshold=parseInt($('nameSlider').value)/100;
+  const btn=$('btn1');btn.textContent='Loading data…';btn.disabled=true;
+  try{
+    // Fetch existing contacts for dedup
+    const allContacts=await fetchAll(st.tableName);
+    st.existingEmails=new Set();
+    st.existingContacts=[];
+    allContacts.forEach(rec=>{
+      const e=String(rec.fields[st.fm.email]||'').toLowerCase().trim();
+      if(e)st.existingEmails.add(e);
+      const fn=String(rec.fields[st.fm.firstName]||'').trim();
+      const ln=String(rec.fields[st.fm.lastName]||'').trim();
+      const fullName=[fn,ln].filter(Boolean).join(' ');
+      if(fullName)st.existingContacts.push(fullName);
+    });
+
+    // Fetch all organizations for fuzzy matching
+    if(st.fm.org){
+      const orgField='Name';
+      const allOrgs=await fetchAll('Organizations');
+      st.orgRecords=allOrgs.map(rec=>({
+        id:rec.id,
+        name:String(rec.fields[orgField]||'').trim()
+      })).filter(o=>o.name);
+    } else {
+      st.orgRecords=[];
+    }
+
+    st.contacts=buildContacts(confThreshold,nameThreshold);
+    renderPreview();
+    goTo(2);
+  }catch(e){showErr('e1','Error: '+e.message);}
+  finally{btn.textContent='Preview new contacts →';btn.disabled=false;}
+}
+
+async function fetchAll(tableName){
+  const all=[];let offset=null,pg=0;
+  do{
+    let url=`https://api.airtable.com/v0/${encodeURIComponent(st.baseId)}/${encodeURIComponent(tableName)}`;
+    if(offset)url+='?offset='+encodeURIComponent(offset);
+    const r=await fetch(url,{headers:{Authorization:`Bearer ${st.apiKey}`}});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error?.message||'Fetch error '+r.status);}
+    const d=await r.json();
+    all.push(...d.records);offset=d.offset;pg++;
+    if(pg>1)await delay(250);
+  }while(offset);
+  return all;
+}
+
+// ── Fuzzy matching ────────────────────────────────────────────────────────────
+function normalize(s){
+  return s.toLowerCase()
+    .replace(/[^a-z0-9\s]/g,'')
+    .replace(/\b(the|of|and|for|a|an|inc|llc|ltd|co|corp|university|college|center|centre|department|dept|health|system|systems|services|solutions|group|association|foundation|institute|hospital|medical|county|city|state|national|regional|kansas|missouri)\b/g,' ')
+    .replace(/\s+/g,' ').trim();
+}
+
+function tokenSimilarity(a,b){
+  const ta=new Set(normalize(a).split(' ').filter(Boolean));
+  const tb=new Set(normalize(b).split(' ').filter(Boolean));
+  if(!ta.size||!tb.size)return 0;
+  let intersection=0;
+  ta.forEach(t=>{if(tb.has(t))intersection++;});
+  return intersection/Math.max(ta.size,tb.size);
+}
+
+function findOrgMatch(name){
+  if(!name||!st.orgRecords.length)return null;
+  let best=null,bestScore=0;
+  for(const org of st.orgRecords){
+    const score=tokenSimilarity(name,org.name);
+    if(score>bestScore){bestScore=score;best=org;}
+  }
+  return bestScore>0?{org:best,score:bestScore}:null;
+}
+
+function findNameMatch(name){
+  if(!name||!st.existingContacts.length)return null;
+  let best=null,bestScore=0;
+  for(const existing of st.existingContacts){
+    // For names use character-level similarity in addition to token
+    const tokenScore=tokenSimilarity(name,existing);
+    // Also check if last names match exactly as a strong signal
+    const nameParts=name.toLowerCase().split(' ');
+    const existParts=existing.toLowerCase().split(' ');
+    const lastNameMatch=nameParts.length>0&&existParts.length>0&&
+      nameParts[nameParts.length-1]===existParts[existParts.length-1];
+    const score=lastNameMatch?Math.max(tokenScore,0.6):tokenScore;
+    if(score>bestScore){bestScore=score;best=existing;}
+  }
+  return bestScore>0?{name:best,score:bestScore}:null;
+}
+
+// ── Build contacts ────────────────────────────────────────────────────────────
+function buildContacts(confThreshold,nameThreshold){
+  const contacts=[];const seenEmails=new Set();const seenNames=new Set();_idx=0;
+
+  for(const row of st.rows){
+    const srcEmail=String(row[st.srcMap['Email Address']]||'').trim();
+    const firstName=String(row[st.srcMap['First Name']]||'').trim();
+    const lastName=String(row[st.srcMap['Last Name']]||'').trim();
+    const name=[firstName,lastName].filter(Boolean).join(' ')||srcEmail||`Row ${_idx+1}`;
+
+    // Skip if no identifying info
+    if(!srcEmail&&!firstName&&!lastName){
+      contacts.push({s:'skip',name:'(empty row)',idx:_idx++,note:'No name or email in row'});
+      continue;
+    }
+
+    // --- Dedup checks ---
+    const emailExistsInAirtable=srcEmail&&st.existingEmails.has(srcEmail.toLowerCase());
+    const emailExistsInBatch=srcEmail&&seenEmails.has(srcEmail.toLowerCase());
+
+    // Definite duplicate: email matches exactly in Airtable
+    if(emailExistsInAirtable){
+      contacts.push({s:'duplicate',name,email:srcEmail,idx:_idx++,
+        note:`Email already exists in Airtable (${srcEmail})`});
+      continue;
+    }
+    // Definite duplicate: email already seen in this spreadsheet
+    if(emailExistsInBatch){
+      contacts.push({s:'duplicate',name,email:srcEmail,idx:_idx++,
+        note:`Duplicate email within spreadsheet (${srcEmail})`});
+      continue;
+    }
+
+    // Fuzzy name dedup
+    let nameDedupWarning=null;
+    if(name&&name!==srcEmail){
+      const nameResult=findNameMatch(name);
+      if(nameResult){
+        if(nameResult.score>=nameThreshold){
+          // High confidence name match — definite duplicate
+          contacts.push({s:'duplicate',name,email:srcEmail,idx:_idx++,
+            note:`Name matches existing contact "${nameResult.name}" (${Math.round(nameResult.score*100)}% confidence)`});
+          continue;
+        } else if(nameResult.score>=0.4){
+          // Low-medium confidence — flag as possible duplicate but still queue for review
+          nameDedupWarning=`Possible duplicate: name matches "${nameResult.name}" (${Math.round(nameResult.score*100)}%)`;
+        }
+      }
+      // Also check batch for name duplicates
+      const nameLower=name.toLowerCase();
+      if(seenNames.has(nameLower)){
+        contacts.push({s:'duplicate',name,email:srcEmail,idx:_idx++,
+          note:`Duplicate name within spreadsheet (${name})`});
+        continue;
+      }
+      seenNames.add(nameLower);
+    }
+
+    if(srcEmail)seenEmails.add(srcEmail.toLowerCase());
+
+    // If there's a name warning, mark as possible duplicate for review
+    // but still include in the create list (user can uncheck)
+    const status=nameDedupWarning?'possible':'create';
+
+    // Org matching
+    const srcOrg=String(row[st.srcMap['Organization']]||'').trim();
+    let orgMatch=null,orgWarning=null;
+    if(srcOrg&&st.fm.org){
+      const result=findOrgMatch(srcOrg);
+      if(result&&result.score>=confThreshold){
+        orgMatch={id:result.org.id,name:result.org.name,score:result.score};
+      } else if(result){
+        orgWarning=`Low confidence match: "${result.org.name}" (${Math.round(result.score*100)}%) — org skipped`;
+      } else {
+        orgWarning=`No org match found for "${srcOrg}" — org skipped`;
+      }
+    }
+
+    // Build fields object
+    const fields={};
+    const fm=st.fm;
+    if(srcEmail&&fm.email)                                     fields[fm.email]=srcEmail;
+    if(firstName&&fm.firstName)                                fields[fm.firstName]=firstName;
+    if(lastName&&fm.lastName)                                  fields[fm.lastName]=lastName;
+    const srcTitle=String(row[st.srcMap['Title/Role']]||'').trim();
+    if(srcTitle&&fm.title)                                     fields[fm.title]=srcTitle;
+    const srcPhone=String(row[st.srcMap['Phone']]||'').trim();
+    if(srcPhone&&fm.phone)                                     fields[fm.phone]=srcPhone;
+    const srcSec=String(row[st.srcMap['Secondary Email']]||'').trim();
+    if(srcSec&&fm.secEmail)                                    fields[fm.secEmail]=srcSec;
+    if(orgMatch&&fm.org)                                       fields[fm.org]=[{id:orgMatch.id}];
+
+    contacts.push({
+      s:status,name,email:srcEmail,
+      srcOrg,orgMatch,orgWarning,nameDedupWarning,
+      fields,idx:_idx++,selected:true
+    });
+  }
+  return contacts;
+}
+
+// ── Render preview ────────────────────────────────────────────────────────────
+function renderPreview(){
+  const C=st.contacts;
+  const cnt={
+    create:    C.filter(c=>c.s==='create').length,
+    possible:  C.filter(c=>c.s==='possible').length,
+    duplicate: C.filter(c=>c.s==='duplicate').length,
+    skip:      C.filter(c=>c.s==='skip').length,
+  };
+  $('dryMetrics').innerHTML=[
+    {l:'To create',         v:cnt.create,    c:''},
+    {l:'Possible duplicate',v:cnt.possible,  c:cnt.possible?'var(--warn-txt)':''},
+    {l:'Duplicates',        v:cnt.duplicate, c:cnt.duplicate?'var(--danger-txt)':''},
+    {l:'Skipped',           v:cnt.skip,      c:''},
+  ].map(m=>`<div class="metric"><div class="metric-lbl">${m.l}</div><div class="metric-val"${m.c?` style="color:${m.c}"`:''}>${m.v}</div></div>`).join('');
+
+  $('filterRow').innerHTML=[
+    {k:'create',    l:'To create',    n:cnt.create},
+    {k:'possible',  l:'Possible dup', n:cnt.possible},
+    {k:'duplicate', l:'Duplicates',   n:cnt.duplicate},
+    {k:'skip',      l:'Skipped',      n:cnt.skip},
+  ].map(f=>`<button class="${activeFilter===f.k?'active':''}" onclick="setFilt('${f.k}')">${f.l} (${f.n})</button>`).join('')+
+  `<span class="sel-count" id="selCount"></span>`;
+  renderTbl();
+}
+
+function setFilt(f){activeFilter=f;renderPreview();}
+
+function updateSelCount(){
+  const total=st.contacts.filter(c=>c.s==='create'||c.s==='possible').length;
+  const sel=st.contacts.filter(c=>(c.s==='create'||c.s==='possible')&&c.selected!==false).length;
+  const el=$('selCount');if(el)el.textContent=`${sel} of ${total} selected`;
+}
+
+function toggleRecord(idx,checked){
+  const c=st.contacts.find(c=>c.idx===idx);if(c)c.selected=checked;
+  document.querySelectorAll(`tr[data-idx="${idx}"]`).forEach(tr=>tr.className=checked?'':'unchecked');
+  updateSelCount();
+}
+
+function toggleAll(checked){
+  st.contacts.filter(c=>c.s==='create'||c.s==='possible').forEach(c=>{
+    c.selected=checked;
+    document.querySelectorAll(`tr[data-idx="${c.idx}"]`).forEach(tr=>tr.className=checked?'':'unchecked');
+    const cb=$('cb_'+c.idx);if(cb)cb.checked=checked;
+  });
+  updateSelCount();
+}
+
+function renderTbl(){
+  const filtered=st.contacts.filter(c=>activeFilter==='create'?(c.s==='create'||c.s==='possible'):c.s===activeFilter);
+
+  if(activeFilter==='create'){
+    $('dryHead').innerHTML=`<tr>
+      <th class="cb-cell" style="width:36px"><input type="checkbox" id="cbAll" checked onchange="toggleAll(this.checked)"/></th>
+      <th>Name</th><th>Email</th><th>Title</th><th>Organization</th><th>Org match</th>
+    </tr>`;
+    const rows=[];
+    for(const c of filtered){
+      const checked=c.selected!==false;
+      const orgCell=c.orgMatch
+        ?`<span class="conf-high">&#10003; ${esc(c.orgMatch.name)}</span>`
+        :c.srcOrg
+          ?`<span class="conf-none">${esc(trunc(c.srcOrg,20))}</span>`
+          :'<span style="color:var(--text3)">—</span>';
+      const confCell=c.orgMatch
+        ?`<span class="conf-high">${Math.round(c.orgMatch.score*100)}%</span>`
+        :c.orgWarning
+          ?`<span class="conf-low">skipped</span>`
+          :'<span style="color:var(--text3)">—</span>';
+      const title=String(c.fields[st.fm.title]||'');
+      rows.push(`<tr data-idx="${c.idx}" class="${checked?'':'unchecked'}">
+        <td class="cb-cell" style="text-align:center"><input type="checkbox" id="cb_${c.idx}" ${checked?'checked':''} onchange="toggleRecord(${c.idx},this.checked)"/></td>
+        <td style="font-weight:500">${esc(c.name)}</td>
+        <td style="font-size:12px">${esc(c.email)}</td>
+        <td style="font-size:12px;color:var(--text2)">${esc(trunc(title,28))}</td>
+        <td style="font-size:12px">${orgCell}</td>
+        <td style="font-size:12px">${confCell}</td>
+      </tr>`);
+      if(c.nameDedupWarning){
+        rows.push(`<tr data-idx="${c.idx}" class="sub-row ${checked?'':'unchecked'}">
+          <td></td><td colspan="5" style="color:var(--warn-txt)">&#9888; ${esc(c.nameDedupWarning)}</td>
+        </tr>`);
+      }
+      if(c.orgWarning){
+        rows.push(`<tr data-idx="${c.idx}" class="sub-row ${checked?'':'unchecked'}">
+          <td></td><td colspan="5" style="color:var(--warn-txt)">&#9888; ${esc(c.orgWarning)}</td>
+        </tr>`);
+      }
+    }
+    $('dryBody').innerHTML=rows.join('')||'<tr class="empty-row"><td colspan="6">No items</td></tr>';
+    updateSelCount();
+  } else {
+    $('dryHead').innerHTML='<tr><th>Name</th><th>Email</th><th>Status</th><th>Note</th></tr>';
+    $('dryBody').innerHTML=filtered.map(c=>`<tr>
+      <td style="font-weight:500">${esc(c.name)}</td>
+      <td style="font-size:12px">${esc(c.email||'—')}</td>
+      <td><span class="badge ${c.s==='duplicate'?'b-warn':'b-danger'}">${esc(c.s)}</span></td>
+      <td style="font-size:12px;color:var(--text2)">${esc(c.note||'')}</td>
+    </tr>`).join('')||'<tr class="empty-row"><td colspan="4">No items</td></tr>';
+  }
+}
+
+// ── Create records ────────────────────────────────────────────────────────────
+async function doCreate(){
+  hideErr('e2');
+  const toCreate=st.contacts.filter(c=>(c.s==='create'||c.s==='possible')&&c.selected!==false);
+  if(!toCreate.length){showErr('e2','No records selected.');return;}
+  if(!confirm(`Create ${toCreate.length} new contact${toCreate.length!==1?'s':''} in Airtable?\n\nThis cannot be undone automatically — confirm you are ready.`))return;
+
+  goTo(3);
+  st.results=[];let done=0;const total=toCreate.length;
+  $('progCnt').textContent=`0 / ${total}`;
+
+  const tick=()=>{
+    $('progBar').style.width=Math.round(done/total*100)+'%';
+    $('progCnt').textContent=`${done} / ${total}`;
+  };
+
+  // Airtable create accepts up to 10 records per request
+  for(let i=0;i<toCreate.length;i+=10){
+    const batch=toCreate.slice(i,i+10);
+    try{
+      const resp=await fetch(
+        `https://api.airtable.com/v0/${encodeURIComponent(st.baseId)}/${encodeURIComponent(st.tableName)}`,
+        {method:'POST',headers:{Authorization:`Bearer ${st.apiKey}`,'Content-Type':'application/json'},
+         body:JSON.stringify({records:batch.map(c=>({fields:c.fields}))})}
+      );
+      if(!resp.ok){
+        const d=await resp.json().catch(()=>({}));
+        const msg=d.error?.message||`HTTP ${resp.status}`;
+        batch.forEach(c=>st.results.push({...c,xs:'error',xe:msg}));
+      } else {
+        const d=await resp.json();
+        batch.forEach((c,i)=>st.results.push({...c,xs:'success',newId:d.records[i]?.id}));
+      }
+    }catch(e){batch.forEach(c=>st.results.push({...c,xs:'error',xe:e.message}));}
+    done+=batch.length;tick();
+    if(i+10<toCreate.length)await delay(260);
+  }
+
+  $('progLbl').textContent='Done!';
+  const ok=st.results.filter(r=>r.xs==='success').length;
+  const fail=st.results.filter(r=>r.xs==='error').length;
+  $('execMetrics').innerHTML=[
+    {l:'Created',  v:ok,   c:'var(--success-txt)'},
+    {l:'Failed',   v:fail, c:fail?'var(--danger-txt)':''},
+    {l:'Total',    v:done, c:''},
+  ].map(m=>`<div class="metric"><div class="metric-lbl">${m.l}</div><div class="metric-val" style="color:${m.c||'inherit'}">${m.v}</div></div>`).join('');
+  $('execMetrics').style.display='grid';
+
+  if(fail){
+    const errs=st.results.filter(r=>r.xs==='error');
+    $('execErrors').innerHTML='<p style="font-size:13px;color:var(--danger-txt);margin-bottom:0.5rem">'+fail+' failed:</p>'+
+      errs.slice(0,10).map(r=>`<div style="font-size:12px;padding:5px 8px;background:var(--danger-bg);color:var(--danger-txt);border-radius:var(--radius);margin-bottom:3px">${esc(r.name)}: ${esc(r.xe)}</div>`).join('')+
+      (errs.length>10?`<p class="hint" style="margin-top:4px">${errs.length-10} more in download log</p>`:'');
+  }
+  $('execDone').style.display='block';
+}
+
+// ── CSV export ────────────────────────────────────────────────────────────────
+function dlCSV(type){
+  let rows;
+  if(type==='preview'){
+    rows=[['Name','Email','Title','Source org','Matched org','Match score','Org warning','Status','Selected']];
+    st.contacts.forEach(c=>{
+      rows.push([
+        c.name,c.email||'',
+        c.fields?String(c.fields[st.fm.title]||''):'',
+        c.srcOrg||'',
+        c.orgMatch?c.orgMatch.name:'',
+        c.orgMatch?Math.round(c.orgMatch.score*100)+'%':'',
+        c.orgWarning||'',
+        c.s,
+        c.s==='create'?(c.selected!==false?'yes':'no'):'n/a'
+      ]);
+    });
+  } else {
+    rows=[['Name','Email','Status','New record ID','Error']];
+    st.results.forEach(r=>rows.push([r.name,r.email||'',r.xs,r.newId||'',r.xe||'']));
+  }
+  const csv=rows.map(r=>r.map(c=>`"${String(c||'').replace(/"/g,'""')}"`).join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=type==='preview'?'new_contacts_preview.csv':'new_contacts_results.csv';
+  a.click();
+}
+</script>
+</body>
+</html>
